@@ -1,4 +1,4 @@
-export const VERSION = '0.4.0';
+export const VERSION = '0.4.1';
 export const PHASE = 3;
 
 // World tiles are 32x32 "world pixels".

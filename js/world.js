@@ -242,7 +242,7 @@ export class World {
   update(dt, input) {
     const p = this.player;
     this.cooldown = Math.max(0,this.cooldown-dt);
-    this.dash = Math.max(0,this.dash-dt);
+    if (this.dash <= 1e-8) this.dash=0;
     let v = steer(this,input);
     if (this.game.scriptRunning || this.game.ui.blocking) return;
     if (input.consume('dash') && this.cooldown===0 && this.game.flags.hasStarter) {
@@ -263,7 +263,7 @@ export class World {
       p.dir = Math.abs(nx) > Math.abs(ny) ? (nx < 0 ? 'left' : 'right') : (ny < 0 ? 'up' : 'down');
       const running = p.running = input.held.b || this.route.length > 2 || !!this.dash;
       const speed = (running ? RUN_SPEED : WALK_SPEED) * (mag < 0.6 ? 0.55 : 1);
-      const step = Math.min(v.limit ?? Infinity, (this.dash ? 390 : speed)*dt);
+      const step = Math.min(v.limit ?? Infinity, this.dash ? 390*Math.min(dt,this.dash) : speed*dt);
       const bx = p.wx, by = p.wy;
       const substeps = Math.ceil(step/5);
       for(let i=0;i<substeps;i++) this.moveChar(p,nx*step/substeps,ny*step/substeps,step/substeps);
@@ -296,6 +296,7 @@ export class World {
     p.bob = this.dash ? 5 : moved ? 2 * Math.abs(Math.sin(p.dist * Math.PI / 26)) : 0;
     p.frame = moved ? WALK_CYCLE[Math.floor(p.dist / 13) % 4] : 0;
 
+    this.dash=Math.max(0,this.dash-dt);
     if (moved) {
       this.onPlayerMoved();
       if (this.game.transitioning || this.game.scriptRunning) return;

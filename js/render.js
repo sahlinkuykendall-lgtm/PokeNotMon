@@ -26,7 +26,7 @@ export class Renderer {
   }
 
   resize(cssW, cssH, mode) {
-    const rs = Math.min(window.devicePixelRatio || 1, 2);
+    const rs = Math.min(window.devicePixelRatio || 1, 2, Math.sqrt(2100000 / Math.max(1,cssW * cssH)));
     this.canvas.width = Math.max(1, Math.round(cssW * rs));
     this.canvas.height = Math.max(1, Math.round(cssH * rs));
     const vt = VIEW_TILES[mode] || VIEW_TILES.landscape;
@@ -44,7 +44,8 @@ export class Renderer {
   }
 
   unproject(x, y) {
-    const d = this.cam.world((x-this.X0)/this.cam.zoom,(y-this.Y0)/this.cam.zoom);
+    const zoom = this.drawZoom || this.cam.zoom;
+    const d = this.cam.world((x-this.X0)/zoom,(y-this.Y0)/zoom);
     return {wx:this.cam.x+d.x,wy:this.cam.y+d.y};
   }
 
@@ -204,6 +205,7 @@ export class Renderer {
     cam.zoom += (targetZoom-cam.zoom)*(1-Math.exp(-dt*5));
     const normalZoom = cam.zoom;
     cam.zoom *= 1+.24*cam.entry**3;
+    this.drawZoom=cam.zoom;
     if (!map.outdoor) {
       ctx.setTransform(this.k,0,0,this.k,sx,sy);
       drawRoom(ctx,this,time);
@@ -233,6 +235,7 @@ export class Renderer {
     }
     list.sort((a,b)=>a.proj.y-b.proj.y);
     const sprites = this.sprites;
+    const hero = this.project(world.player.wx,world.player.wy);
     for (const b of list) {
       const p = b.proj;
       if (!(p.s > 0)) continue;
@@ -299,7 +302,6 @@ export class Renderer {
       const spr = sprites.get(name);
       if (spr) {
         // Reveal the hero while walking behind roofs and dense tree canopies.
-        const hero = this.project(world.player.wx,world.player.wy);
         const dx = (hero.x-p.x)/p.s, dy = (p.y-hero.y)/p.s;
         const height = spr.img.height * (spr.scale || 1);
         const span = spr.img.width * (spr.scale || 1);

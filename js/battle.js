@@ -391,7 +391,7 @@ export class Battle {
 
   layout() {
     const W = Layout.viewW, H = Layout.viewH;
-    const panelH = this.panel.offsetHeight || 110;
+    const panelH = this.panelHeight || this.panel.offsetHeight || 110;
     const sceneH = Math.max(120, H - panelH);
     const size = Math.min(sceneH * 0.405, W * 0.215);
     return {
@@ -409,6 +409,7 @@ export class Battle {
 
   draw(renderer) {
     const ctx = renderer.ctx;
+    this.panelHeight = this.panel.offsetHeight;
     const L = this.layout();
     const k = renderer.canvas.width / Math.max(1, L.W);
     let sx = 0, sy = 0;
@@ -454,11 +455,19 @@ export class Battle {
     const { W, H, sceneH } = L;
     const image = sheets.arenas;
     if (image) {
-      const half = image.height / 2;
-      const width = Math.min(image.width, half * W / sceneH);
-      const y = this.theme === 'lab' ? 0 : half;
-      ctx.drawImage(image, (image.width - width) / 2, y + 1, width, half - 2,
-        -8, -6, W + 16, sceneH + 14);
+      // Resample the large arena art once on entry and when the viewport changes.
+      const scale = ctx.canvas.width / W;
+      const w = Math.round((W+16)*scale), h = Math.round((sceneH+14)*scale);
+      if (!this.arena || this.arena.width!==w || this.arena.height!==h) {
+        const bg = document.createElement('canvas');
+        bg.width=w; bg.height=h;
+        const half = image.height/2;
+        const width = Math.min(image.width, half*W/sceneH);
+        const y = this.theme==='lab' ? 0 : half;
+        bg.getContext('2d').drawImage(image,(image.width-width)/2,y+1,width,half-2,0,0,w,h);
+        this.arena=bg;
+      }
+      ctx.drawImage(this.arena,-8,-6,w/scale,h/scale);
       for (let i = 0; i < 38; i++) {
         const phase = (i * .347 + this.time * .076) % 1;
         const x = W * ((i * .618 + .035 * Math.sin(i + phase * 3) + 1) % 1);

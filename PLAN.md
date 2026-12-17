@@ -1,6 +1,6 @@
 # PokeNotMon · Prismfall
 
-## Playable opening · v0.4.0
+## Playable opening · v0.4.1
 
 The new opening starts at the observatory. Three crystals link Mossbrook and Route 1. The first unlocks Pip’s Wind Boots at the mill. The third brings a Prism Lumiwisp into the team or PC. The fourth note beneath the mountain is a story hook for the next region.
 

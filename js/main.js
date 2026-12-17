@@ -403,8 +403,11 @@ class Game {
 
   step(now) {
     // timeScale is a debug hook for automated tests (fast-forward).
-    const dt = Math.min(0.05, Math.max(0, (now - this.last) / 1000)) * (this.timeScale || 1);
+    // Resolve long frames in small steps. A slow display should not stretch a
+    // short battle animation into seconds, or let a dash skip over a wall.
+    const dt = Math.min(.2, Math.max(0, (now - this.last) / 1000)) * (this.timeScale || 1);
     this.last = now;
+    if (document.hidden) return;
     this.time += dt;
     const { input, ui, world, renderer } = this;
     input.update(dt);
@@ -412,10 +415,17 @@ class Game {
     if (ui.blocking) {
       ui.update(dt, input);
     } else if (this.state === 'battle' && this.battle) {
-      this.battle.update(dt, input);
+      const steps = Math.max(1,Math.ceil(dt/.05));
+      for (let i=0;i<steps;i++) this.battle.update(dt/steps,input);
     } else if (this.state === 'world' && !this.transitioning && !this.scriptRunning) {
       if (input.consume('menu')) ui.openPauseMenu();
-      else world.update(dt, input);
+      else {
+        const steps = Math.max(1,Math.ceil(dt/.0334));
+        for(let i=0;i<steps;i++){
+          world.update(dt/steps,input);
+          if (this.transitioning || this.scriptRunning || ui.blocking || this.state!=='world') break;
+        }
+      }
     } else if (this.state === 'world' && this.scriptRunning) {
       world.tickScripted(dt);
     }
@@ -433,8 +443,11 @@ class Game {
     updateCompass(this);
     this.dashButton.hidden = this.state !== 'world' || !this.flags.hasStarter || ui.blocking || this.scriptRunning;
     if (!this.dashButton.hidden) this.dashButton.classList.toggle('charging',world.cooldown>0);
-    if (this.state === 'battle' && this.battle) this.battle.draw(renderer);
-    else if (this.state === 'world') renderer.draw(world, this.time, dt);
+    // Full-screen journal, shop and quest pages are opaque.
+    if (!ui.screen.classList.contains('open')) {
+      if (this.state === 'battle' && this.battle) this.battle.draw(renderer);
+      else if (this.state === 'world') renderer.draw(world, this.time, dt);
+    }
     input.endFrame();
     ui.viewTap = false;
   }

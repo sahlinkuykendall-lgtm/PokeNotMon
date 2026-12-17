@@ -1,6 +1,6 @@
 // Offline support. Network-first so new updates show up right away when online;
 // falls back to the cache when offline.
-const CACHE = 'pokenotmon-v0.4.0';
+const CACHE = 'pokenotmon-v0.4.1';
 const ASSETS = [
   './',
   './index.html',
