@@ -11,9 +11,9 @@ import {
 
 function spriteCanvas(game, speciesId, cls = '', prism = false, shadow = false) {
   const c = document.createElement('canvas');
-  c.width = 76; c.height = 72;
+  c.width = 152; c.height = 144;
   c.className = 'mon-canvas ' + cls;
-  c.getContext('2d').drawImage(shadow ? game.monArt.shadow(speciesId) : game.monArt.front(speciesId, prism), 0, 0);
+  c.getContext('2d').drawImage(shadow ? game.monArt.shadow(speciesId) : game.monArt.front(speciesId, prism), 0, 0, c.width, c.height);
   return c;
 }
 
@@ -52,12 +52,13 @@ function sheet(ui, layer, title, options) {
     const back = el('div', 'sheet-back');
     const box = el('div', 'box sheet');
     if (title) box.appendChild(el('div', 'sheet-title', title));
-    const saved = { f: layer.focusables, onBack: layer.onBack };
+    const saved = { f: layer.focusables, focus: layer.focus, onBack: layer.onBack };
     const done = (v) => {
       back.remove();
       layer.focusables = saved.f;
       layer.onBack = saved.onBack;
-      layer.focus = -1;
+      layer.focus = saved.focus;
+      layer.renderFocus();
       resolve(v);
     };
     const buttons = options.map((o) => {
@@ -445,13 +446,21 @@ export function installScreens(UI) {
     // --------------------------------------------------------------- starter
     starterScreen() {
       const g = this.game;
-      const { node, layer } = openScreen(this, 'Choose your partner!', { closable: false });
+      const { node, layer } = openScreen(this, 'Choose your partner', { closable: false, cls: 'starters' });
       const row = el('div', 'starter-row');
+      const roles = {
+        emberpup: ['Striker', 'Fast paws and a fiery bite.', 'Ember'],
+        sproutle: ['Guardian', 'A tough shell for a long fight.', 'Vine Whip'],
+        finnlet: ['All-rounder', 'Steady defense and a sharp splash.', 'Water Gun'],
+      };
       const cards = STARTERS.map((id) => {
         const sp = SPECIES[id];
         const card = el('button', 'box starter-card');
         card.appendChild(spriteCanvas(g, id, 'big'));
-        card.insertAdjacentHTML('beforeend', `<b>${sp.name}</b><div class="pc-types">${sp.types.map(typeChip).join('')}</div><small>${escapeHtml(sp.dex)}</small>`);
+        const [role, detail, move] = roles[id];
+        const type = TYPE_INFO[sp.types[0]];
+        card.style.setProperty('--element', type.color);
+        card.insertAdjacentHTML('beforeend', `<div class="starter-info"><span>${type.name} · ${role}</span><b>${sp.name}</b><small>${detail}</small><strong>${move}</strong></div>`);
         card.addEventListener('click', async () => {
           g.audio.sfx('select');
           const v = await sheet(this, layer, `Choose ${sp.name}, the ${TYPE_INFO[sp.types[0]].name}-type monster?`, [
@@ -464,8 +473,10 @@ export function installScreens(UI) {
         return card;
       });
       node.appendChild(row);
-      guardClicks(row);
+      guardClicks(row, 160);
       layer.setFocusables(cards);
+      layer.focus = 0;
+      layer.renderFocus();
       return layer.promise;
     },
 
@@ -507,7 +518,7 @@ export function installScreens(UI) {
       const g = this.game;
       const node = el('div', 'evo-screen');
       const c = document.createElement('canvas');
-      c.width = 76; c.height = 72;
+      c.width = 152; c.height = 144;
       c.className = 'mon-canvas evo';
       const text = el('div', 'box evo-text');
       node.append(c, text);
@@ -520,7 +531,7 @@ export function installScreens(UI) {
       let phase = 'intro';
       let cancelled = false;
       let waiting = false;
-      const show = (img) => { ctx.clearRect(0, 0, 76, 72); ctx.drawImage(img, 0, 0); };
+      const show = (img) => { ctx.clearRect(0, 0, c.width, c.height); ctx.drawImage(img, 0, 0, c.width, c.height); };
       show(art.front(fromId, m.prism));
       text.textContent = `What? ${oldName} is evolving!`;
       g.audio.stopMusic();

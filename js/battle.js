@@ -1,3 +1,5 @@
+import { icon } from './brand.js';
+import { sheets } from './art.js';
 // Turn-based 1v1 battles: logic, the animated battle scene, and the battle HUD.
 
 import { MOVES } from './data/moves.js';
@@ -53,6 +55,7 @@ class Side {
   resetVolatile() {
     this.stages = { atk: 0, def: 0, spa: 0, spd: 0, spe: 0 };
     this.confused = 0;
+    this.lastMove = null;
   }
 }
 
@@ -141,6 +144,7 @@ export class Battle {
         <div class="hp-num"></div>
         <div class="exp"><div class="fill"></div></div>
       </div>
+      <div class="guard" hidden><b>Guard · Tap or press Enter in gold</b><div><i></i></div></div>
       <div class="bt-panel">
         <div class="bt-text box"><span></span></div>
         <div class="bt-menu box" style="display:none">
@@ -151,7 +155,11 @@ export class Battle {
         </div>
         <div class="bt-moves box" style="display:none"></div>
       </div>`;
+    for (const button of root.querySelectorAll('[data-a]')) {
+      button.insertAdjacentHTML('afterbegin', icon(button.dataset.a));
+    }
     this.root = root;
+    this.guardBar = root.querySelector('.guard');
     this.textEl = root.querySelector('.bt-text span');
     this.panel = root.querySelector('.bt-panel');
     this.menuEl = root.querySelector('.bt-menu');
@@ -180,6 +188,9 @@ export class Battle {
     box.style.display = '';
     box.querySelector('.nm').textContent = monLabel(m);
     box.querySelector('.lv').textContent = 'Lv' + m.level;
+    const type = TYPE_INFO[SPECIES[m.species].types[0]];
+    box.style.setProperty('--type', type.color);
+    box.querySelector('.nm').dataset.type = type.name;
     const st = box.querySelector('.st');
     const info = STATUS_INFO[m.status];
     st.textContent = info ? info.label : '';
@@ -227,11 +238,16 @@ export class Battle {
     }).then((v) => { this.lastMain = ['fight', 'bag', 'party', 'run'].indexOf(v); return v; });
   }
 
+  echoes(id) {
+    return this.me.lastMove && id !== this.me.lastMove && MOVES[id].cat !== 'status';
+  }
+
   chooseMove() {
     const mon = this.me.mon;
     if (mon.moves.every((mv) => mv.pp <= 0)) return Promise.resolve('struggle');
     return new Promise((resolve) => {
       this.menuEl.style.display = 'none';
+      this.textEl.textContent = this.me.lastMove ? 'Echo boosts a different attack by 30%.' : 'Choose a move.';
       const el = this.movesEl;
       el.innerHTML = '';
       const buttons = [];
@@ -242,7 +258,10 @@ export class Battle {
         const b = document.createElement('button');
         b.className = 'move-btn';
         b.style.setProperty('--tc', t.color);
-        b.innerHTML = `<span class="mv-name">${mv.name}</span><span class="mv-meta"><span class="mv-type">${t.name}</span><span class="mv-pp">PP ${slot.pp}/${mv.pp}</span></span>`;
+        const echo = this.echoes(slot.id) && slot.pp > 0;
+        const eff = mv.cat === 'status' ? 1 : effectiveness(mv.type, SPECIES[this.foe.mon.species].types);
+        const matchup = eff > 1 ? ' ↑' : eff < 1 ? ' ↓' : '';
+        b.innerHTML = `<span class="mv-name">${mv.name}${matchup}${echo ? '<em>Echo</em>' : ''}</span><span class="mv-meta"><span class="mv-type">${t.name}</span><span class="mv-pp">PP ${slot.pp}/${mv.pp}</span></span>`;
         if (slot.pp <= 0) b.classList.add('empty');
         b.addEventListener('pointerdown', (e) => e.stopPropagation());
         b.addEventListener('click', () => {
@@ -271,6 +290,15 @@ export class Battle {
   renderFocus() {
     if (!this.menu) return;
     this.menu.buttons.forEach((b, i) => b.classList.toggle('focus', i === this.menu.focus));
+  }
+
+  // Guard is optional. Missing a beat never adds damage or stalls a turn.
+  guardBeat() {
+    this.guardBar.hidden=false;
+    this.tapped=false;
+    return new Promise(resolve=>{
+      this.guard={ t:0, resolve, marker:this.guardBar.querySelector('i') };
+    });
   }
 
   // ------------------------------------------------------------------ loop hooks
@@ -303,6 +331,20 @@ export class Battle {
 
     const tapped = this.tapped;
     this.tapped = false;
+
+    if (this.guard) {
+      const beat=this.guard;
+      beat.t+=dt;
+      const p=Math.min(1,beat.t/1.15);
+      beat.marker.style.left=p*100+'%';
+      const pressed=input.consume('a') || tapped;
+      if (pressed || p>=1) {
+        this.guard=null;
+        this.guardBar.hidden=true;
+        beat.resolve(pressed && p>=.55 && p<=.82);
+      }
+      return;
+    }
 
     if (this.text) {
       const tx = this.text;
@@ -351,11 +393,11 @@ export class Battle {
     const W = Layout.viewW, H = Layout.viewH;
     const panelH = this.panel.offsetHeight || 110;
     const sceneH = Math.max(120, H - panelH);
-    const size = Math.min(sceneH * 0.44, W * 0.24);
+    const size = Math.min(sceneH * 0.405, W * 0.215);
     return {
       W, H, sceneH,
-      foe: { x: W * 0.7, y: sceneH * 0.56, size },
-      me: { x: W * 0.28, y: sceneH * 0.99, size: size * 1.3 },
+      foe: { x: W * 0.707, y: sceneH * 0.665, size },
+      me: { x: W * 0.265, y: sceneH * 0.946, size: size * 1.24 },
     };
   }
 
@@ -375,10 +417,12 @@ export class Battle {
       sy = (rand() - 0.5) * this.shakeAmp;
     }
     ctx.setTransform(k, 0, 0, k, sx * k, sy * k);
-    ctx.imageSmoothingEnabled = false;
+    ctx.imageSmoothingEnabled = true;
     this.drawBackground(ctx, L);
-    this.drawPlatform(ctx, L.foe);
-    this.drawPlatform(ctx, L.me);
+    if (!sheets.arenas) {
+      this.drawPlatform(ctx, L.foe);
+      this.drawPlatform(ctx, L.me);
+    }
 
     if (this.trainerShown && this.trainer) {
       const spr = this.game.sprites.trainer(this.trainer.look, 'down', 0);
@@ -408,6 +452,21 @@ export class Battle {
 
   drawBackground(ctx, L) {
     const { W, H, sceneH } = L;
+    const image = sheets.arenas;
+    if (image) {
+      const half = image.height / 2;
+      const width = Math.min(image.width, half * W / sceneH);
+      const y = this.theme === 'lab' ? 0 : half;
+      ctx.drawImage(image, (image.width - width) / 2, y + 1, width, half - 2,
+        -8, -6, W + 16, sceneH + 14);
+      for (let i = 0; i < 38; i++) {
+        const phase = (i * .347 + this.time * .076) % 1;
+        const x = W * ((i * .618 + .035 * Math.sin(i + phase * 3) + 1) % 1);
+        ctx.fillStyle = 'rgba(255,248,173,' + Math.sin(phase * Math.PI) * .78 + ')';
+        ctx.fillRect(x, sceneH * (1 - phase), i % 3 + 1, i % 3 + 1);
+      }
+      return;
+    }
     const horizon = sceneH * 0.42;
     if (this.theme === 'lab') {
       ctx.fillStyle = '#dfe8ee';
@@ -492,7 +551,8 @@ export class Battle {
     ctx.beginPath();
     ctx.ellipse(p.x + side.dx, p.y, p.size * 0.42 * side.scale, p.size * 0.09 * side.scale, 0, 0, Math.PI * 2);
     ctx.fill();
-    ctx.drawImage(img, x - 38 * sc, y - 70 * sc, 76 * sc, 72 * sc);
+    const breath=1+.025*Math.sin(this.time*3+(which==='front'?0:1.6));
+    ctx.drawImage(img,x-38*sc,y-70*sc*breath,76*sc,72*sc*breath);
     ctx.globalAlpha = 1;
   }
 
@@ -626,13 +686,24 @@ export class Battle {
     const from = this.center(user), to = this.center(target);
     if (mv.cat === 'phys') {
       this.sfx('lunge');
-      await this.tween(0.13, (p) => { user.dx = dir * 26 * easeOut(p); user.dy = -dir * 12 * easeOut(p); });
+      const leap=(to.x-from.x)*.72, rise=(to.y-from.y)*.78;
+      await this.tween(.12,p=>{user.dx=-dir*15*p;user.dy=5*p;});
+      await this.tween(.23,p=>{
+        user.dx=-dir*15+(leap+dir*15)*easeOut(p);
+        user.dy=rise*easeOut(p)-Math.sin(Math.PI*p)*this.layout().sceneH*.12;
+      });
       this.burst(to, type, 16, 190);
       this.sfx('move:' + type);
-      await this.tween(0.16, (p) => { user.dx = dir * 26 * (1 - p); user.dy = -dir * 12 * (1 - p); });
+      await this.tween(.28,p=>{
+        user.dx=leap*(1-easeOut(p));
+        user.dy=rise*(1-easeOut(p))-Math.sin(Math.PI*p)*18;
+      });
       user.dx = 0; user.dy = 0;
     } else {
       this.sfx('move:' + type);
+      this.burst(from,type,10,80);
+      await this.tween(.24,p=>{user.dy=-Math.sin(Math.PI*p)*18;});
+      user.dy=0;
       this.stream(from, to, type, 0.45);
       await this.wait(0.42);
       this.burst(to, type, 14, 150);
@@ -726,6 +797,7 @@ export class Battle {
       }
       if (choice === 'run') {
         if (this.kind === 'trainer') {
+          this.hideMenus();
           await this.say("There's no running from a trainer battle!");
           continue;
         }
@@ -903,17 +975,31 @@ export class Battle {
       return;
     }
 
+    const echo = user === this.me && slotObj && this.echoes(slotObj.id);
+    if (slotObj) user.lastMove = slotObj.id;
     if (mv.cat === 'status') {
       await this.statusMove(user, target, mv);
       return;
     }
 
+    const guarded = target===this.me && await this.guardBeat();
     await this.moveAnim(user, target, mv);
+    if (guarded) {
+      this.sfx('note1');
+      this.burst(this.center(target),'water',23,185);
+      await this.say('Guard!  Half damage', { hold: .2 });
+    }
+    if (echo) {
+      this.sfx('note2');
+      this.burst(this.center(target), 'mythical', 23, 215);
+      await this.say('Echo!  +30% damage', { hold: .24 });
+    }
     let power = mv.power;
     if (mv.hex && target.mon.status) power *= 2;
     const eff = effectiveness(mv.type, SPECIES[target.mon.species].types);
     const crit = rand() < (mv.crit ? 1 / 8 : 1 / 16);
-    const dmg = this.calcDamage(user, target, mv, power, eff, crit);
+    const base = this.calcDamage(user, target, mv, power, eff, crit);
+    const dmg = guarded ? Math.ceil(base/2) : echo ? Math.round(base*1.3) : base;
     const dealt = Math.min(dmg, target.mon.hp);
     await this.takeHit(target, dmg, eff, crit);
     if (crit) await this.say('A critical hit!');

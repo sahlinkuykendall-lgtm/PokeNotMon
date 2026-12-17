@@ -1,9 +1,14 @@
-# PokeNotMon — Game Plan
+# PokeNotMon · Prismfall
 
-A 2.5D (Pokémon Black/White-style) monster-catching adventure that runs in the browser,
-is hosted on GitHub Pages, and installs on iPhone as a Home Screen web app.
+## Playable opening · v0.4.0
 
----
+The new opening starts at the observatory. Three crystals link Mossbrook and Route 1. The first unlocks Pip’s Wind Boots at the mill. The third brings a Prism Lumiwisp into the team or PC. The fourth note beneath the mountain is a story hook for the next region.
+
+The field uses an angled orthographic camera, illustrated buildings, an active partner, tap navigation and a dash. Battles add a timed guard and an Echo bonus. The journal shows the current objective and crystal progress. Keep the existing monster, inventory and save data compatible as the story grows.
+
+## Earlier design notes
+
+The original roadmap below records earlier plans. The playable opening above supersedes the original camera, art, title and introduction plans.
 
 ## Design decisions (from the Q&A)
 

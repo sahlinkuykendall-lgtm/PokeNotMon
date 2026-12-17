@@ -1,5 +1,7 @@
+import { steer, freeSpawn } from './travel.js';
 // The overworld: map loading, collision, the player, NPCs, warps and interactions.
 
+import { plantGarden } from './scenery.js';
 import { TILE, WALK_SPEED, RUN_SPEED } from './config.js';
 import { MAPS, TILES } from './maps.js';
 import { trainerBattle, trainerTalk, trainerDefeated } from './story.js';
@@ -20,6 +22,7 @@ function prepareMap(id) {
   m.tiles.forEach((row, i) => {
     if (row.length !== m.w) console.warn(`Map ${id}: row ${i} has width ${row.length}, expected ${m.w}`);
   });
+  plantGarden(m);
   m.solid = new Uint8Array(m.w * m.h);
   for (let y = 0; y < m.h; y++) {
     for (let x = 0; x < m.w; x++) {
@@ -110,7 +113,14 @@ export class World {
   }
 
   drawables() {
-    return [...this.characters(), ...this.roamers];
+    const list = [...this.characters(), ...this.roamers];
+    const lead = this.game.data?.party.find(m => m.hp > 0);
+    const spot = this.trail?.[0];
+    if (lead && spot && this.showPlayer && this.game.flags.kaiLeft) {
+      list.push({ ...spot, home: { x: 0 }, hop: this.player.bob ? this.player.dist * .65 : 0, monster: true,
+        species: lead.species, prism: lead.prism, companion: true });
+    }
+    return list;
   }
 
   load(id, ax, ay, dir) {
@@ -124,9 +134,25 @@ export class World {
     p.wy = ay * TILE;
     if (dir) p.dir = dir;
     p.frame = 0;
+    p.bob = 0;
+    freeSpawn(this);
+    this.route = [];
+    this.destination = null;
+    this.dash = this.cooldown = 0;
+    p.running = false;
     this.effects = [];
     this.grassShake.clear();
     this.lastTileKey = this.tileKeyAt(p.wx, p.wy);
+    this.trail = [];
+    this.trailLength = 0;
+    for (const side of [-1,1]) {
+      const wx = p.wx+side*32, wy = p.wy-5;
+      if (!this.blocked(p,wx,wy)) {
+        this.trail.push({wx,wy,dir:side<0?'right':'left',step:32});
+        this.trailLength=32;
+        break;
+      }
+    }
     this.spawnRoamers();
     this.game.renderer.updateCamera(p.wx, p.wy - 12, 0, true);
   }
@@ -215,34 +241,64 @@ export class World {
 
   update(dt, input) {
     const p = this.player;
-    const v = input.vec;
+    this.cooldown = Math.max(0,this.cooldown-dt);
+    this.dash = Math.max(0,this.dash-dt);
+    let v = steer(this,input);
+    if (this.game.scriptRunning || this.game.ui.blocking) return;
+    if (input.consume('dash') && this.cooldown===0 && this.game.flags.hasStarter) {
+      const wings=this.game.flags.wings;
+      this.dash = wings ? .24 : .16;
+      this.cooldown = wings ? .75 : 1.5;
+      const [x,y] = DIRS[p.dir];
+      this.dashVector = Math.hypot(v.x,v.y)>.22 ? v : {x,y};
+      this.game.audio.sfx('lunge');
+    }
+    if (this.dash) v=this.dashVector;
+    p.running=false;
     const mag = Math.hypot(v.x, v.y);
     let moved = false;
 
     if (mag > 0.22) {
       const nx = v.x / mag, ny = v.y / mag;
       p.dir = Math.abs(nx) > Math.abs(ny) ? (nx < 0 ? 'left' : 'right') : (ny < 0 ? 'up' : 'down');
-      const running = input.held.b;
+      const running = p.running = input.held.b || this.route.length > 2 || !!this.dash;
       const speed = (running ? RUN_SPEED : WALK_SPEED) * (mag < 0.6 ? 0.55 : 1);
-      const step = speed * dt;
+      const step = Math.min(v.limit ?? Infinity, (this.dash ? 390 : speed)*dt);
       const bx = p.wx, by = p.wy;
-      this.moveChar(p, nx * step, ny * step, step);
+      const substeps = Math.ceil(step/5);
+      for(let i=0;i<substeps;i++) this.moveChar(p,nx*step/substeps,ny*step/substeps,step/substeps);
       const d = Math.hypot(p.wx - bx, p.wy - by);
       if (d > 0.05) {
         p.dist += d;
+        if (this.dash || (running && Math.floor(p.dist/15)!==Math.floor((p.dist-d)/15))) {
+          for(let j=0;j<(this.dash?3:1);j++) this.effects.push({
+            wx:bx+(Math.random()-.5)*12,wy:by,z:2+Math.random()*(this.dash?22:3),
+            vx:-nx*24,vy:-ny*24,vz:28+Math.random()*22,life:.25,
+            color:this.dash ? (j?'#7affe5':'#fff9a3'):'#f6e6af'
+          });
+        }
+        // Follow the actual route around obstacles, including turns at doorways.
+        this.trail.push({ wx: bx, wy: by, dir: p.dir, step: d });
+        this.trailLength += d;
+        while (this.trail.length > 1 && this.trailLength - this.trail[0].step >= 34) {
+          this.trailLength -= this.trail.shift().step;
+        }
         moved = true;
         this.bumpTimer = 0;
       } else {
+        this.route=[]; this.destination=null;
         this.bumpTimer -= dt;
         if (this.bumpTimer <= 0) { this.game.audio.sfx('bump'); this.bumpTimer = 0.45; }
       }
     } else {
       this.bumpTimer = 0;
     }
+    p.bob = this.dash ? 5 : moved ? 2 * Math.abs(Math.sin(p.dist * Math.PI / 26)) : 0;
     p.frame = moved ? WALK_CYCLE[Math.floor(p.dist / 13) % 4] : 0;
 
     if (moved) {
       this.onPlayerMoved();
+      if (this.game.transitioning || this.game.scriptRunning) return;
       if (this.checkTrainerSight()) return;
     }
 
@@ -258,7 +314,8 @@ export class World {
         }
       }
     }
-    this.game.renderer.updateCamera(p.wx, p.wy - 12, dt);
+    const lead = moved ? (p.running ? 31 : 14) : 0;
+    this.game.renderer.updateCamera(p.wx+v.x*lead, p.wy-12+v.y*lead, dt);
 
     if (input.consume('a')) this.interact();
   }
@@ -276,6 +333,12 @@ export class World {
     const fx = p.wx / TILE, fy = (p.wy - 4) / TILE;
     for (const w of this.map.warps) {
       if (fx >= w.x && fx < w.x + w.w && fy >= w.y && fy < w.y + w.h) {
+        if (w.to === 'route1' && !this.game.flags.hasStarter) {
+          p.wy = 1.6 * TILE;
+          p.dir = 'down';
+          this.game.ui.dialog('The woods are full of wild monsters. Pick a partner at Hazel’s lab first.');
+          return;
+        }
         const ax = w.keepX != null ? fx - w.x + w.keepX : w.ax;
         this.game.warp(w.to, ax, w.ay, w.dir, w.sfx);
         return;
@@ -459,7 +522,8 @@ export class World {
       return best;
     };
 
-    let best = findNpc(px, py);
+    const stone = this.npcs.find(n => n.def.stone != null && Math.hypot(n.wx - p.wx, n.wy - p.wy) <= 46);
+    let best = stone || findNpc(px, py);
     // Talk across tables and counters, like in the classic games.
     if (!best && this.map.objectAt.has(Math.floor(px / TILE) + ',' + Math.floor(py / TILE))) {
       best = findNpc(p.wx + dx * 54, p.wy - 6 + dy * 54);

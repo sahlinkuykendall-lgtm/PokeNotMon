@@ -18,70 +18,42 @@ export async function starterSequence(game) {
   const ui = game.ui;
   game.flags.metProf = true;
   await ui.dialog([
-    'Ah, {name}! Perfect timing!',
-    'The monsters are finally ready.',
-    'On that table are three capture orbs, each with a monster inside.',
-    'One of them will become your partner. Go on, take your pick!',
+    '{name}! A star fell into the valley. Listen…',
+    'Three crystals are singing. The little ones keep trying to sing back. Pick a partner to help find the source.',
   ], PROF);
-  await ui.dialog(['Hey! What about me, Professor?!'], KAI);
-  await ui.dialog(['Patience, Kai. You can choose right after {name}.'], PROF);
-
   const id = await ui.starterScreen();
   game.giveMonster(createMonster(id, 5));
   game.flags.hasStarter = true;
   game.flags.starter = id;
-  game.audio.sfx('caught');
-  await ui.dialog([`{name} received ${SPECIES[id].name}!`]);
-
   const rivalId = COUNTER_STARTER[id];
   game.flags.rivalStarter = rivalId;
-  await ui.dialog(["Then I'll take this one!", `${SPECIES[rivalId].name} is WAY cooler anyway.`], KAI);
-  await ui.dialog(['Wonderful! Oh, and take these along too.'], PROF);
   game.addItem('orb', 5);
   game.addItem('potion', 3);
-  game.audio.sfx('save');
-  await ui.dialog(['{name} received 5 Capture Orbs, 3 Potions and a Monster Dex!']);
-  await ui.dialog(['The Monster Dex records every monster you see and catch.', 'Fill it up for me, would you?'], PROF);
-  await ui.dialog([
-    'Throw a Capture Orb at a wild monster to catch it.',
-    'Weaken it first. The lower its HP, the better your chances!',
-  ], PROF);
-  await ui.dialog(["Wait, {name}! Let's see whose monster is stronger.", 'Come on, battle me!'], KAI);
-
-  const outcome = await game.startBattle({
-    trainer: {
-      name: 'Kai',
-      look: 'kai',
-      prize: 120,
-      loseLines: ['What?! No way! I must have picked the wrong one!'],
-      winLines: ['Yeah! Am I great or what?!'],
-    },
-    foes: [rivalStarter(rivalId)],
-    theme: 'lab',
-    noBlackout: true,
-  });
-
-  game.healParty();
-  if (outcome.result === 'win') {
-    await ui.dialog(["Hmph. Beginner's luck.", "I'm heading out to train. Catch you later, {name}!"], KAI);
-  } else {
-    await ui.dialog(['Ha! Told you I would be the strongest!', "I'm heading out to train. Try to keep up, {name}!"], KAI);
-  }
-  game.flags.kaiLeft = true;
-  await game.ui.fade(true);
-  game.world.npcs = game.world.npcs.filter((n) => n.def.id !== 'kai');
-  await game.ui.fade(false);
-  await ui.dialog([
-    "That Kai... Well, I've healed your monster for you.",
-    'Wild monsters live in the tall grass on Route 1, north of town.',
-    'Catch some and build a strong team!',
-    'When your monsters get tired, visit the Monster Center next door. It heals them for free!',
-  ], PROF);
+  game.audio.sfx('caught');
   game.saveGame(false);
+  await finishIntro(game);
 }
 
+export async function finishIntro(game) {
+  const ui = game.ui;
+  const rivalId = game.flags.rivalStarter;
+  await ui.dialog([`I’ll take ${SPECIES[rivalId].name}! First one to land an Echo wins bragging rights.`], KAI);
+  await ui.dialog(['Land a move, then change attacks for a 30% Echo boost.', 'On defense, tap or press Enter when the marker reaches gold. A good guard halves the hit.'], PROF);
+  const outcome = await game.startBattle({
+    trainer: { name: 'Kai', look: 'kai', prize: 120 },
+    foes: [rivalStarter(rivalId)], theme: 'lab', noBlackout: true,
+  });
+  game.healParty();
+  game.flags.kaiLeft = true;
+  game.world.npcs = game.world.npcs.filter(n => n.def.id !== 'kai');
+  game.saveGame(false);
+  await ui.dialog([outcome.result === 'win' ? 'Okay, you win. Just don’t tell anyone I lost in front of my own reflection.' : 'Ha! I’m writing that one down. Race you to the pond!'], KAI);
+  await ui.dialog(['I healed your team and packed 5 Capture Orbs and 3 Potions.', 'Tap a destination or use the movement keys. Press F or Dash for a burst of speed.', 'Follow the compass to the pond. Play the notes back to the crystal.'], PROF);
+  await game.warp('mossbrook', 13.5, 18.5, 'down', 'door');
+}
 export async function profTalk(game) {
   if (!game.flags.hasStarter) return starterSequence(game);
+  if ((game.flags.chimes || 0) < 3) return game.ui.dialog(['Follow the golden compass to a singing crystal. Stand close and press A to answer its call.'], PROF);
   const caught = game.data.dex.caught.length;
   await game.ui.dialog([
     `You've caught ${caught} kind${caught === 1 ? '' : 's'} of monster so far, {name}!`,

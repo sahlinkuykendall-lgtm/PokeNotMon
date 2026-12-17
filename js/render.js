@@ -1,14 +1,9 @@
-// 2.5D renderer.
-// The ground is painted once per map into a flat top-down buffer, then drawn to the
-// screen in thin horizontal strips, each scaled by its distance from the camera
-// (a "Mode 7"-style perspective). Trees, buildings and characters are upright
-// billboards placed on that ground, scaled by depth and sorted back-to-front.
-
-import { TILE, PERSP, VIEW_TILES } from './config.js';
+import { Camera } from './camera.js';
+import { roomFloor, drawRoom, paintMeadow, sunlight } from './scenery.js';
+import { TILE, VIEW_TILES } from './config.js';
 import { makeCanvas, paintGround, hash } from './sprites.js';
 import { TILES } from './maps.js';
 
-const STRIP = 2; // backing pixels per ground strip
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 export class Renderer {
@@ -17,7 +12,7 @@ export class Renderer {
     this.monArt = monArt;
     this.ctx = canvas.getContext('2d', { alpha: false });
     this.sprites = sprites;
-    this.cam = { x: 0, y: 0 };
+    this.cam = new Camera();
     this.map = null;
     this.ground = null;
     this.pad = 0;
@@ -40,31 +35,17 @@ export class Renderer {
     this.gw = this.canvas.width / this.k;
     this.gh = this.canvas.height / this.k;
     this.X0 = this.gw / 2;
-    this.Y0 = this.gh * PERSP.FOCUS_Y;
-    this.strips = [];
-    for (let by = 0; by < this.canvas.height; by += STRIP) {
-      const h = Math.min(STRIP, this.canvas.height - by);
-      const dy0 = this.invY(by / this.k);
-      const dy1 = this.invY((by + h) / this.k);
-      const dym = this.invY((by + h / 2) / this.k);
-      this.strips.push({ by, h, dy0, dy1, s: PERSP.D / (PERSP.D - dym) });
-    }
-    this.dyTop = this.invY(0);
-    this.dyBottom = this.invY(this.gh);
-    this.ctx.imageSmoothingEnabled = false;
-  }
-
-  // Screen y (game px) -> world dy relative to the camera.
-  invY(gy) {
-    const yp = (gy - this.Y0) / PERSP.K;
-    return (yp * PERSP.D) / (PERSP.D + yp);
+    this.Y0 = this.gh * .55;
   }
 
   project(wx, wy) {
-    const dx = wx - this.cam.x;
-    const dy = wy - this.cam.y;
-    const s = PERSP.D / (PERSP.D - dy);
-    return { x: this.X0 + dx * s, y: this.Y0 + dy * s * PERSP.K, s };
+    const d = this.cam.screen(wx-this.cam.x,wy-this.cam.y);
+    return { x:this.X0+d.x*this.cam.zoom, y:this.Y0+d.y*this.cam.zoom, s:this.cam.zoom };
+  }
+
+  unproject(x, y) {
+    const d = this.cam.world((x-this.X0)/this.cam.zoom,(y-this.Y0)/this.cam.zoom);
+    return {wx:this.cam.x+d.x,wy:this.cam.y+d.y};
   }
 
   tileChar(tx, ty) {
@@ -83,6 +64,7 @@ export class Renderer {
 
   setMap(map) {
     this.map = map;
+    this.cam.setLens(map.outdoor);
     const P = (this.pad = map.outdoor ? 8 : 3);
     const W = map.w + P * 2;
     const H = map.h + P * 2;
@@ -96,7 +78,7 @@ export class Renderer {
     for (let ty = -P; ty < map.h + P; ty++) {
       for (let tx = -P; tx < map.w + P; tx++) {
         const ch = this.tileChar(tx, ty);
-        if (!ch) continue;
+        if (!ch || ch === 'V' || ch === 'W') continue;
         const def = TILES[ch];
         if (!def) continue;
         const px = (tx + P) * TILE, py = (ty + P) * TILE;
@@ -104,10 +86,34 @@ export class Renderer {
         if (def.ground === 'water') this.waterTiles.push([tx, ty]);
         if (def.obj) {
           let name = def.obj;
-          if (name === 'tree' && hash(tx, ty, 11) < 0.35) name = 'tree2';
-          if (name === 'wall') name = 'wall_' + (map.wallStyle || 'home');
+          if (name === 'tree') {
+            const r = hash(tx, ty, 11);
+            if (r < .26) name = 'tree2';
+            else if (r > .72) name = 'pine';
+            else if (r < .31) name = 'cherry';
+          }
+
           this.statics.push({ kind: def.obj, name, wx: (tx + 0.5) * TILE, wy: (ty + 1) * TILE, tx, ty });
         }
+      }
+    }
+    if (map.outdoor) paintMeadow(g, map, P);
+    else {
+      roomFloor(g,map,P);
+      const windows = map.id === 'lab' ? [3.5, 8.5] : map.id === 'center' ? [4, 8] : [2, 5, 8];
+      for (const x of windows) this.statics.push({kind:'window', name:'window', wx:x*TILE, wy:TILE + 1});
+      if (map.id === 'lab') {
+        const cx = (P + 6) * TILE, cy = (P + 6) * TILE;
+        g.strokeStyle = '#ffdc87';
+        for (const r of [53, 50, 24]) {
+          g.beginPath(); g.arc(cx,cy,r,0,Math.PI*2); g.stroke();
+        }
+        g.beginPath();
+        for (let i = 0; i <= 16; i++) {
+          const a = i * Math.PI / 8, r = i%2 ? 11 : (i%4 ? 29 : 50);
+          g.lineTo(cx + r*Math.cos(a), cy + r*Math.sin(a));
+        }
+        g.stroke();
       }
     }
     // Baked shadows under trees and buildings.
@@ -120,11 +126,15 @@ export class Renderer {
       }
     }
     for (const o of map.objects) {
-      this.statics.push({ kind: 'object', name: o.sprite, wx: (o.x + o.w / 2) * TILE, wy: (o.y + o.h) * TILE });
-      if (map.outdoor) {
-        g.fillStyle = 'rgba(10, 30, 10, 0.2)';
-        g.fillRect((o.x + P) * TILE + 6, (o.y + o.h + P) * TILE - 2, o.w * TILE, 7);
-      }
+      const wx = o.door ? (o.door[0]+.5)*TILE : (o.x+o.w/2)*TILE;
+      const wy = (o.y+o.h)*TILE;
+      if (o.sprite === 'counter4') {
+        for (const dx of [-TILE,TILE]) this.statics.push({kind:'object',name:o.sprite,wx:wx+dx,wy});
+      } else this.statics.push({ kind:'object', name:o.sprite, wx, wy, door:o.door });
+      g.fillStyle = 'rgba(14,53,64,.22)';
+      g.beginPath();
+      g.ellipse((o.x+P+o.w/2)*TILE+3,(o.y+o.h+P)*TILE-2, o.w*TILE*.55, o.w>1 ? 9 : 5,0,0,Math.PI*2);
+      g.fill();
     }
     this.statics.sort((a, b) => a.wy - b.wy || a.wx - b.wx);
   }
@@ -142,48 +152,26 @@ export class Renderer {
     }
   }
 
-  // Keeps the camera inside the map (with a little breathing room).
   updateCamera(tx, ty, dt, snap = false) {
-    const m = this.map;
-    if (!m) return;
-    const mw = m.w * TILE, mh = m.h * TILE;
-    const margin = m.outdoor ? TILE * 1.5 : TILE * 0.5;
-    const contentTop = m.outdoor ? -margin : -TILE * 2.4; // interiors: show the back wall
-    const contentBottom = mh + margin;
-    const halfW = this.X0;
-    let cx, cy;
-    if (mw + margin * 2 <= halfW * 2) cx = mw / 2;
-    else cx = clamp(tx, halfW - margin, mw - halfW + margin);
-    const minY = contentTop - this.dyTop;
-    const maxY = contentBottom - this.dyBottom;
-    if (minY >= maxY) cy = (contentTop + contentBottom) / 2 - (this.dyTop + this.dyBottom) / 2;
-    else cy = clamp(ty, minY, maxY);
-    if (snap) { this.cam.x = cx; this.cam.y = cy; return; }
-    const f = 1 - Math.exp(-dt * 9);
-    this.cam.x += (cx - this.cam.x) * f;
-    this.cam.y += (cy - this.cam.y) * f;
+    if (!this.map) return;
+    const c=this.cam;
+    if (!this.map.outdoor) {
+      const t = clamp((this.gh-215)/105,0,1);
+      tx += (this.map.w*TILE/2-tx)*t;
+      ty += (this.map.h*TILE/2-ty)*t;
+    }
+    const f = snap ? 1 : 1-Math.exp(-dt*8);
+    c.x += (tx-c.x)*f;
+    c.y += (ty-c.y)*f;
   }
 
   drawGround(ox, oy) {
-    const ctx = this.ctx;
-    const B = this.ground;
-    const P = this.pad * TILE;
-    const W = this.canvas.width;
-    const iw = B.width, ih = B.height;
-    for (const st of this.strips) {
-      let sy = this.cam.y + st.dy0 + P;
-      let sh = st.dy1 - st.dy0;
-      let sw = this.gw / st.s;
-      let sx = this.cam.x - this.X0 / st.s + P;
-      let dx = ox, dy = st.by + oy, dw = W, dh = st.h;
-      // Clip the source rect to the buffer (Safari won't draw out-of-bounds rects).
-      if (sx < 0) { const f = -sx / sw; dx += dw * f; dw -= dw * f; sw += sx; sx = 0; }
-      if (sx + sw > iw) { const f = (sx + sw - iw) / sw; dw -= dw * f; sw = iw - sx; }
-      if (sy < 0) { const f = -sy / sh; dy += dh * f; dh -= dh * f; sh += sy; sy = 0; }
-      if (sy + sh > ih) { const f = (sy + sh - ih) / sh; dh -= dh * f; sh = ih - sy; }
-      if (sw <= 0 || sh <= 0 || dw <= 0 || dh <= 0) continue;
-      ctx.drawImage(B, sx, sy, sw, sh, dx, dy, dw, dh);
-    }
+    const ctx=this.ctx, c=this.cam, k=this.k*c.zoom;
+    const d=c.screen(-c.x-this.pad*TILE,-c.y-this.pad*TILE);
+    ctx.setTransform(k*c.c,k*c.pitch*c.s,-k*c.s,k*c.pitch*c.c,
+      ox+this.k*this.X0+d.x*k,oy+this.k*this.Y0+d.y*k);
+    ctx.imageSmoothingEnabled=true;
+    ctx.drawImage(this.ground,0,0);
   }
 
   drawSprite(spr, p, bob = 0) {
@@ -210,33 +198,62 @@ export class Renderer {
       sx = (Math.random() - 0.5) * 8 * this.shake * this.k;
       sy = (Math.random() - 0.5) * 8 * this.shake * this.k;
     }
+    const cam = this.cam;
+    cam.entry = Math.max(0,cam.entry-dt*1.05);
+    const targetZoom = map.outdoor ? (world.player.running ? .88 : 1) : 1.04;
+    cam.zoom += (targetZoom-cam.zoom)*(1-Math.exp(-dt*5));
+    const normalZoom = cam.zoom;
+    cam.zoom *= 1+.24*cam.entry**3;
+    if (!map.outdoor) {
+      ctx.setTransform(this.k,0,0,this.k,sx,sy);
+      drawRoom(ctx,this,time);
+    }
     this.drawGround(sx, sy);
 
     ctx.setTransform(this.k, 0, 0, this.k, sx, sy);
-    ctx.imageSmoothingEnabled = false;
 
+    ctx.imageSmoothingEnabled = true;
+    if (world.route?.length) {
+      const end = world.route.at(-1);
+      const a = this.project(end.wx,end.wy);
+      ctx.strokeStyle='#fffabd'; ctx.lineWidth=2.5;
+      ctx.beginPath();ctx.ellipse(a.x,a.y,13+Math.sin(time*6)*2,8,0,0,Math.PI*2);ctx.stroke();
+      ctx.fillStyle='#fff6ba';
+      for (const pt of world.route) {
+        const r=this.project(pt.wx,pt.wy);
+        ctx.beginPath();ctx.arc(r.x,r.y,2,0,Math.PI*2);ctx.fill();
+      }
+    }
     const list = [];
-    const dyMin = this.dyTop - 8;
-    const dyMax = this.dyBottom + 220;
-    for (const b of this.statics) {
-      const dy = b.wy - this.cam.y;
-      if (dy < dyMin || dy > dyMax) continue;
+    for (const b of [...this.statics,...world.drawables()]) {
+      const a=this.project(b.wx,b.wy);
+      if (a.y<-14 || a.y>this.gh+225 || a.x<-180 || a.x>this.gw+180) continue;
+      b.proj=a;
       list.push(b);
     }
-    for (const c of world.drawables()) {
-      const dy = c.wy - this.cam.y;
-      if (dy < dyMin || dy > dyMax) continue;
-      list.push(c);
-    }
-    list.sort((a, b) => a.wy - b.wy);
-
+    list.sort((a,b)=>a.proj.y-b.proj.y);
     const sprites = this.sprites;
     for (const b of list) {
-      const p = this.project(b.wx, b.wy);
+      const p = b.proj;
       if (!(p.s > 0)) continue;
       if (b.object) {
         const spr = sprites.get(b.def.sprite);
-        if (spr) this.drawSprite(spr, p, Math.abs(Math.sin(time * 2)) * 1.5);
+        if (b.def.stone != null) {
+          const active = b.def.stone === (world.game.flags.chimes || 0);
+          const off = b.def.stone < (world.game.flags.chimes || 0);
+          if (active) {
+            const glow = ctx.createRadialGradient(p.x,p.y-24*p.s,0,p.x,p.y-24*p.s,42*p.s);
+            glow.addColorStop(0,'#ffffffdf'); glow.addColorStop(.58,'#6cfff99c'); glow.addColorStop(1,'#7499ff00');
+            ctx.fillStyle=glow;
+            ctx.fillRect(p.x-45*p.s,p.y-70*p.s,90*p.s,90*p.s);
+            const y = p.y - (59 + Math.sin(time*3)*3)*p.s;
+            ctx.fillStyle='#ffdb64';ctx.strokeStyle='#2c315a';ctx.lineWidth=1.5;
+            ctx.beginPath();ctx.moveTo(p.x-6,y-4);ctx.lineTo(p.x+6,y-4);ctx.lineTo(p.x,y+3);ctx.closePath();ctx.fill();ctx.stroke();
+          }
+          if (off) ctx.globalAlpha=.58;
+        }
+        this.drawSprite(spr || sprites.get('itemball'), p, Math.abs(Math.sin(time * 2)) * 1.5);
+        ctx.globalAlpha=1;
         continue;
       }
       if (b.monster) {
@@ -247,18 +264,25 @@ export class Renderer {
         const hop = Math.abs(Math.sin(b.hop / 9)) * 5 + Math.abs(Math.sin(time * 2 + b.home.x)) * 1.2;
         ctx.fillStyle = 'rgba(0,0,0,0.22)';
         ctx.beginPath();
-        ctx.ellipse(p.x, p.y - 1 * p.s, 12 * p.s, 4.5 * p.s * PERSP.K, 0, 0, Math.PI * 2);
+        ctx.ellipse(p.x, p.y - 1 * p.s, 12 * p.s, 4.5 * p.s * cam.pitch, 0, 0, Math.PI * 2);
         ctx.fill();
-        this.drawSprite(spr, p, hop);
+        if (b.dir === 'right' || b.dir === 'up') {
+          ctx.save();
+          ctx.translate(2*p.x, 0);
+          ctx.scale(-1, 1);
+          this.drawSprite(spr, p, hop);
+          ctx.restore();
+        } else this.drawSprite(spr, p, hop);
         continue;
       }
       if (b.character) {
         const spr = sprites.trainer(b.look, b.dir, b.frame);
         ctx.fillStyle = 'rgba(0,0,0,0.24)';
         ctx.beginPath();
-        ctx.ellipse(p.x, p.y - 1 * p.s, 11 * p.s, 4.5 * p.s * PERSP.K, 0, 0, Math.PI * 2);
+        ctx.ellipse(p.x, p.y - 1 * p.s, 11 * p.s, 4.5 * p.s * cam.pitch, 0, 0, Math.PI * 2);
         ctx.fill();
-        this.drawSprite(spr, p, b.bob || 0);
+        const stride = b.bob || (b.frame ? 1.6 : 0);
+        this.drawSprite(spr,p,stride + .6*Math.sin(time*3+b.wx*.06));
         if (b.emote > 0) {
           const e = sprites.get('emote');
           const pop = b.emote > 1.1 ? 1 : Math.min(1, (1.1 - b.emote) * 8);
@@ -273,7 +297,16 @@ export class Renderer {
         name = 'tallgrass' + f;
       }
       const spr = sprites.get(name);
-      if (spr) this.drawSprite(spr, p);
+      if (spr) {
+        // Reveal the hero while walking behind roofs and dense tree canopies.
+        const hero = this.project(world.player.wx,world.player.wy);
+        const dx = (hero.x-p.x)/p.s, dy = (p.y-hero.y)/p.s;
+        const height = spr.img.height * (spr.scale || 1);
+        const span = spr.img.width * (spr.scale || 1);
+        if (height >= 44 && dy > 0 && dy < height*.94 && dx > -spr.ax*(spr.scale||1) && dx < span-spr.ax*(spr.scale||1)) ctx.globalAlpha = .29;
+        this.drawSprite(spr, p);
+        ctx.globalAlpha = 1;
+      }
     }
 
     // Particles (grass rustle, etc.)
@@ -285,10 +318,12 @@ export class Renderer {
       ctx.fillRect(p.x - size / 2, p.y - fx.z * p.s - size / 2, size, size);
     }
 
+    cam.zoom = normalZoom;
     // Atmospheric haze toward the horizon.
     if (map.outdoor) {
+      sunlight(ctx, this.gw, this.gh, time);
       const grad = ctx.createLinearGradient(0, 0, 0, this.gh * 0.35);
-      grad.addColorStop(0, 'rgba(190, 225, 255, 0.34)');
+      grad.addColorStop(0, 'rgba(205, 239, 255, 0.22)');
       grad.addColorStop(1, 'rgba(190, 225, 255, 0)');
       ctx.fillStyle = grad;
       ctx.fillRect(0, 0, this.gw, this.gh * 0.35);

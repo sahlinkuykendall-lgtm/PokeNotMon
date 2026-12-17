@@ -294,6 +294,12 @@ export const Audio = {
     if (!this.ctx || this.ctx.state !== 'running') return;
     const t = this.ctx.currentTime + 0.005;
     const out = this.sfxGain;
+    if (name.startsWith('note')) {
+      const pitch = [72, 76, 79][Number(name[4])];
+      this.tone('triangle', pitch, t, .44, .34, out);
+      this.tone('p12', pitch + 12, t, .18, .05, out);
+      return;
+    }
     switch (name) {
       case 'blip': this.tone('p25', 84, t, 0.045, 0.1, out); break;
       case 'select':

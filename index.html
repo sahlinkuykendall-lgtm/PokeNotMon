@@ -7,23 +7,24 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="PokeNotMon">
-  <meta name="theme-color" content="#0f1a2b">
+  <meta name="theme-color" content="#10233f">
   <meta name="format-detection" content="telephone=no">
-  <title>PokeNotMon</title>
+  <title>PokeNotMon · Prismfall</title>
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="apple-touch-icon" href="icons/icon-180.png">
   <link rel="icon" type="image/png" href="icons/icon-192.png">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600;700&display=swap" rel="stylesheet">
+  <link rel="preload" as="image" href="art/prismfall.webp">
   <link rel="stylesheet" href="css/style.css">
+  <link rel="stylesheet" href="css/prism.css">
 </head>
 <body>
   <div id="app">
+    <div id="launch"><div class="comet"></div><span>Prismfall</span><progress max="8" value="0" aria-label="Loading game"></progress></div>
     <div id="stage" class="landscape">
       <div id="view">
         <canvas id="game"></canvas>
         <div id="banner"></div>
+        <div id="trail" hidden><i>➤</i><span></span></div>
         <div id="overlay"></div>
         <div id="save-indicator">Saving…</div>
       </div>
@@ -40,6 +41,7 @@
           <button id="btn-b" class="round-btn" aria-label="B">B</button>
           <button id="btn-a" class="round-btn" aria-label="A">A</button>
         </div>
+        <button id="btn-dash" title="Dash (F)" hidden>➤<small>Dash</small></button>
         <button id="btn-menu" aria-label="Menu"><span></span><span></span><span></span></button>
       </div>
       <div id="screen"></div>

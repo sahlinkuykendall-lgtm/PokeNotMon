@@ -122,6 +122,7 @@ export class Input {
       w: 'up', s: 'down', a: 'left', d: 'right', W: 'up', S: 'down', A: 'left', D: 'right',
     };
     const btn = {
+      f: 'dash', F: 'dash',
       z: 'a', Z: 'a', Enter: 'a', ' ': 'a',
       x: 'b', X: 'b', Shift: 'b', Backspace: 'b',
       Escape: 'menu', m: 'menu', M: 'menu', Tab: 'menu',
@@ -179,7 +180,7 @@ export class Input {
 
   // Called at the end of each frame: unconsumed presses expire.
   endFrame() {
-    this.just.a = this.just.b = this.just.menu = false;
+    this.just.dash = this.just.a = this.just.b = this.just.menu = false;
     this.navQueue.length = 0;
   }
 

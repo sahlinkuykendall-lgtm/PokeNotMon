@@ -270,30 +270,6 @@ button { font-family: inherit; color: inherit; }
 #screen { position: absolute; inset: 0; z-index: 30; display: none; }
 #screen.open { display: block; }
 
-.title-screen {
-  position: absolute; inset: 0;
-  display: flex; flex-direction: column; align-items: center; justify-content: center;
-  background: radial-gradient(ellipse at 50% 40%, rgba(10,20,40,.05), rgba(8,12,28,.55));
-  color: #fff;
-  text-align: center;
-}
-.logo {
-  font-size: clamp(44px, 11vmin, 92px);
-  font-weight: 700;
-  letter-spacing: 2px;
-  color: #ffd84a;
-  -webkit-text-stroke: 3px #1e2a5a;
-  paint-order: stroke fill;
-  text-shadow: 0 5px 0 #1e2a5a, 0 9px 0 rgba(0,0,0,.35);
-  transform: rotate(-3deg);
-  animation: logoIn .8s cubic-bezier(.2,1.4,.4,1) both;
-}
-.logo span { color: #7ee0ff; }
-.tagline { margin-top: 10px; font-size: 18px; letter-spacing: 3px; text-shadow: 0 2px 0 #000; opacity: .95; }
-@keyframes logoIn { from { transform: scale(.4) rotate(-12deg); opacity: 0; } }
-.tap { margin-top: 26px; font-size: 20px; text-shadow: 0 2px 0 #000; animation: blink 1.1s steps(2) infinite; }
-@keyframes blink { 50% { opacity: 0; } }
-.title-buttons { margin-top: 20px; display: flex; flex-direction: column; gap: 10px; width: min(320px, 80%); }
 .big-btn {
   font-size: 20px; font-weight: 600;
   padding: 11px 16px;
@@ -306,9 +282,6 @@ button { font-family: inherit; color: inherit; }
 .big-btn small { display: block; font-size: 13px; font-weight: 400; color: #5d627b; margin-top: 2px; }
 .big-btn.primary { background: #ffd84a; }
 .big-btn:active, .big-btn.focus { transform: translateY(3px); box-shadow: 0 2px 0 rgba(0,0,0,.4); }
-.title-footer { position: absolute; bottom: 10px; left: 0; right: 0; font-size: 13px; opacity: .8; text-shadow: 0 1px 0 #000; }
-.title-footer .tip { display: block; margin-bottom: 2px; }
-
 .panel-screen {
   position: absolute; inset: 0;
   background: linear-gradient(160deg, #2c4d8f, #1b2547 60%, #141a33);

@@ -1,3 +1,7 @@
+import { pointAt } from './travel.js';
+import { loadArt } from './art.js';
+import { starterSequence, finishIntro } from './story.js';
+import { updateCompass } from './prism.js';
 import { Settings, SaveGame } from './save.js';
 import { Layout } from './layout.js';
 import { Input } from './input.js';
@@ -8,7 +12,7 @@ import { UI } from './ui.js';
 import { installScreens } from './screens.js';
 import { Audio } from './audio.js';
 import { MAPS } from './maps.js';
-import { TILE, AUTOSAVE_SECONDS } from './config.js';
+import { AUTOSAVE_SECONDS } from './config.js';
 import { MonsterArt } from './monart.js';
 import { Battle } from './battle.js';
 import { SPECIES } from './data/monsters.js';
@@ -62,6 +66,15 @@ class Game {
     this.renderer.resize(Layout.viewW, Layout.viewH, Layout.mode);
     this.audio.setVolumes(this.settings.music, this.settings.sfx);
     this.installGuards();
+    const canvas = this.renderer.canvas;
+    canvas.addEventListener('pointerdown', e => {
+      if (this.state !== 'world' || this.ui.blocking || this.transitioning || this.scriptRunning || e.button !== 0) return;
+      const r=canvas.getBoundingClientRect();
+      const [dx,dy]=Layout.mapVector(e.clientX-r.left-r.width/2,e.clientY-r.top-r.height/2);
+      pointAt(this.world,(dx/Layout.viewW+.5)*this.renderer.gw,(dy/Layout.viewH+.5)*this.renderer.gh);
+    });
+    this.dashButton=$('#btn-dash');
+    this.dashButton.onpointerdown = () => { this.input.just.dash=true; };
     this.showTitle();
     this.last = performance.now();
     requestAnimationFrame((t) => this.frame(t));
@@ -90,7 +103,7 @@ class Game {
   async showTitle() {
     this.state = 'title';
     this.world.showPlayer = false;
-    this.world.load('mossbrook', 13, 12, 'down');
+
     const save = SaveGame.load();
     this.ui.showTitle({
       save,
@@ -100,21 +113,27 @@ class Game {
   }
 
   async newGame() {
-    const { name, look } = await this.ui.newGameFlow();
+    const trainer = await this.ui.newGameFlow();
+    if (!trainer) return false;
+    const { name, look } = trainer;
     this.data = freshData(name, look);
     this.flags = {};
     this.world.player.look = look;
     this.world.showPlayer = true;
     this.state = 'world';
-    this.world.load('playerHouse', 2.5, 3.8, 'down');
+    this.world.load('lab', 6, 6.6, 'up');
     this.audio.playMusic(this.world.map.music);
-    await wait(150);
-    await this.ui.fade(false);
     this.saveGame(false);
-    await this.ui.dialog([
-      '{name} woke up feeling like today is the start of something big.',
-      'Mom is waiting by the table.',
-    ]);
+    this.runScript(async () => {
+      await this.ui.fade(false);
+      this.audio.sfx('note0');
+      await wait(180);
+      this.audio.sfx('note1');
+      await wait(180);
+      this.audio.sfx('note2');
+      await starterSequence(this);
+    });
+    return true;
   }
 
   async continueGame() {
@@ -135,9 +154,12 @@ class Game {
     if (MAPS[s.map]) this.world.load(s.map, s.x, s.y, s.dir);
     else this.world.load('playerHouse', 2.5, 3.8, 'down');
     this.audio.playMusic(this.world.map.music);
-    await wait(150);
-    await this.ui.fade(false);
-    this.ui.banner(this.world.map.name);
+    await this.runScript(async () => {
+      await this.ui.fade(false);
+      if (s.map === 'lab' && !this.flags.hasStarter) await starterSequence(this);
+      else if (s.map === 'lab' && this.flags.rivalStarter && !this.flags.kaiLeft) await finishIntro(this);
+      else this.ui.banner(this.world.map.name);
+    });
   }
 
   async warp(to, ax, ay, dir, sfx) {
@@ -157,6 +179,7 @@ class Game {
 
   async runScript(fn) {
     if (this.scriptRunning) return;
+    this.world.route=[]; this.world.destination=null;
     this.scriptRunning = true;
     try { await fn(); } finally { this.scriptRunning = false; }
   }
@@ -261,6 +284,7 @@ class Game {
 
     this.ui.bannerEl.classList.remove('show');
     this.battle = new Battle(this, opts);
+    this.world.route=[]; this.world.destination=null;
     this.state = 'battle';
     stage.classList.add('in-battle');
     await wait(100);
@@ -344,7 +368,8 @@ class Game {
       if (ok) { this.audio.sfx('save'); this.ui.toast('💾 Game saved!'); }
       else { this.audio.sfx('error'); this.ui.toast('Could not save. Is Private Browsing on?'); }
     } else if (!silent) {
-      this.ui.flashSaving();
+      if (ok) this.ui.flashSaving();
+      else this.ui.toast('Saving is unavailable in this browser.');
     }
   }
 
@@ -403,18 +428,13 @@ class Game {
       } else {
         world.updateEffects(dt);
       }
-    } else if (this.state === 'title' && world.map) {
-      const t = this.time;
-      for (const n of world.npcs) world.updateNPC(n, dt);
-      renderer.updateCamera(
-        TILE * (13 + Math.sin(t * 0.11) * 7),
-        TILE * (12 + Math.sin(t * 0.07) * 6),
-        dt * 0.4,
-      );
     }
 
+    updateCompass(this);
+    this.dashButton.hidden = this.state !== 'world' || !this.flags.hasStarter || ui.blocking || this.scriptRunning;
+    if (!this.dashButton.hidden) this.dashButton.classList.toggle('charging',world.cooldown>0);
     if (this.state === 'battle' && this.battle) this.battle.draw(renderer);
-    else renderer.draw(world, this.time, dt);
+    else if (this.state === 'world') renderer.draw(world, this.time, dt);
     input.endFrame();
     ui.viewTap = false;
   }
@@ -422,7 +442,17 @@ class Game {
 
 const game = new Game();
 window.__game = game; // handy for debugging in the console
-game.boot();
+const splash = $('#launch');
+const progress = splash.querySelector('progress');
+Promise.all([loadArt(() => progress.value++), wait(950)]).then(() => {
+  game.boot();
+  splash.classList.add('ready');
+  setTimeout(() => splash.remove(), 470);
+}).catch(error => {
+  console.error(error);
+  splash.querySelector('span').textContent = 'Could not start. Reload to try again.';
+  progress.remove();
+});
 
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
   window.addEventListener('load', () => {

@@ -1,61 +1,33 @@
-# PokeNotMon
+# PokeNotMon · Prismfall
 
-A 2.5D monster-catching adventure for iPhone, built with plain HTML, CSS and JavaScript.
-It runs in the browser, is hosted on GitHub Pages, and installs to your Home Screen like an app.
+[Play the opening chapter](https://sahlinkuykendall-lgtm.github.io/PokeNotMon/)
 
-See **[PLAN.md](PLAN.md)** for the full design and phase roadmap.
-
-## Play it on your iPhone
-
-1. **Turn on GitHub Pages** (one time):
-   - Go to the repo on GitHub → **Settings** → **Pages**.
-   - Under **Build and deployment**, set **Source** to **Deploy from a branch**.
-   - Pick the branch (`main`, or the development branch while testing) and the **/ (root)** folder, then click **Save**.
-   - After a minute or two the site is live at `https://<your-username>.github.io/PokeNotMon/`.
-2. Open that link in **Safari** on your iPhone.
-3. Tap **Share** → **Add to Home Screen**.
-4. Launch **PokeNotMon** from your Home Screen. It opens fullscreen and works offline.
-
-> The iPhone ringer switch mutes web audio. Flip it off silent to hear the music.
+A star has fallen near Mossbrook. Choose one of three partners at Hazel’s observatory, battle Kai, and follow the music from the pond to Mirror Lake. Learn the three crystal melodies to meet a special companion. Visit Pip in the windmill after your first crystal for an optional upgrade.
 
 ## Controls
 
-| Action | Touch | Keyboard |
-|--------|-------|----------|
-| Move | Press or slide your thumb on the D-pad (acts like a joystick) | Arrow keys / WASD |
-| Run | Hold **B** while moving | Hold X or Shift |
-| Talk, read, confirm | **A**, or tap the dialog box | Z / Enter / Space |
-| Cancel / back | **B** | X / Backspace |
-| Menu | ☰ button | Esc / M |
+| Action | Mouse or touch | Keyboard |
+| --- | --- | --- |
+| Travel | Tap the ground, a person, or a building. Touch devices also have a directional pad. | WASD or arrows |
+| Run | Hold B while moving | Shift or X |
+| Dash | Tap Dash | F |
+| Talk, read, select | Tap the person, dialog or A | Enter, Space or Z |
+| Back | B or close button | X or Backspace |
+| Field journal | Menu button | Esc or M |
+| Guard | Tap when the marker enters gold | Enter in gold |
+| Play a crystal | Repeat the shapes on the keys | 1, 2, 3 |
 
-The layout is **landscape** by default. Switch to **portrait** in *Menu → Settings*.
-Either layout works with the iPhone's rotation lock on, because the game turns itself to fit.
+A successful guard halves incoming damage. To trigger **Echo**, land a move and then use a different damaging move. The gold label marks a 30% bonus. You can win without timed inputs.
 
-## Run it locally
+The game remembers progress in your current browser. Continue uses your existing save. New Game asks before replacing it. Local files and the hosted page can have separate saves. On iPhone, open the hosted page in Safari and use Share → Add to Home Screen. Landscape is the default, with portrait available in Settings.
 
-Any static web server works, for example:
+## Development
 
-```sh
-npx http-server -c-1 .
-```
+Serve the project directory with any static server, such as `python3 -m http.server 8080`, then open [localhost](http://localhost:8080). No package installation or compile step is required for the website.
 
-Then open `http://localhost:8080`.
+- Run `node --test tests/*.mjs` with Node 22.13 or newer.
+- Run `python3 tools/standalone.py ../PokeNotMon-Prismfall.html` to create a single offline copy.
+- Update the asset list and cache version in `sw.js` when shipping a new version. GitHub Pages serves the root of the game branch.
+- Keep future story plans in [PLAN.md](PLAN.md). The northern mountain is reserved for the next chapter.
 
-## Project layout
-
-```
-index.html            app shell and on-screen controls
-manifest.webmanifest  Home Screen / PWA settings
-sw.js                 offline cache (bump CACHE when releasing)
-css/style.css         UI, controls, and layouts
-js/main.js            boot, game loop, save/load flow
-js/render.js          2.5D perspective renderer
-js/world.js           movement, collision, NPCs, warps, interactions
-js/maps.js            towns, routes, and interiors (tile maps + NPC scripts)
-js/sprites.js         all pixel art, drawn in code
-js/audio.js           chiptune music and sound effects (WebAudio)
-js/ui.js              dialogs, menus, title, new game, settings
-js/input.js           D-pad, buttons, and keyboard
-js/layout.js          landscape/portrait sizing and auto-rotation
-tools/icon.html       generates the app icons
-```
+`js/main.js` manages the game loop and saves. `js/camera.js`, `js/render.js` and `js/scenery.js` draw the angled world. `js/world.js` and `js/travel.js` handle motion and pathfinding. `js/prism.js` contains the crystal sequence. Packed WebP art in `art/` is shared by the world, menus, and battles through `js/art.js`.

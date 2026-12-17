@@ -2,6 +2,7 @@
 // Buildings and furniture are placed as objects on top of the tile grid.
 // NPC and warp positions are in tile units.
 
+import { prismStones } from './prism.js';
 import { profTalk, momTalk, bedRest, nurseTalk, clerkTalk, usePC, pickUpItem } from './story.js';
 
 export const TILES = {
@@ -60,11 +61,12 @@ export const MAPS = {
     ],
     objects: [
       { sprite: 'house_red', x: 4, y: 5, w: 4, h: 3, door: [5, 7] },
-      { sprite: 'house_blue', x: 18, y: 5, w: 4, h: 3 },
+      { sprite: 'house_blue', x: 18, y: 5, w: 4, h: 3, door: [19, 7] },
       { sprite: 'lab', x: 11, y: 13, w: 5, h: 4, door: [13, 16] },
       { sprite: 'center', x: 18, y: 12, w: 5, h: 4, door: [20, 15] },
     ],
     warps: [
+      { x: 19, y: 7, w: 1, h: 1, to: 'mill', ax: 5, ay: 6.5, dir: 'up', sfx: 'door' },
       { x: 5, y: 7, w: 1, h: 1, to: 'playerHouse', ax: 5, ay: 6.6, dir: 'up', sfx: 'door' },
       { x: 13, y: 16, w: 1, h: 1, to: 'lab', ax: 6, ay: 9.5, dir: 'up', sfx: 'door' },
       { x: 20, y: 15, w: 1, h: 1, to: 'center', ax: 6, ay: 7.5, dir: 'up', sfx: 'door' },
@@ -72,18 +74,17 @@ export const MAPS = {
     ],
     texts: {
       '4,10': ['MOSSBROOK TOWN', 'Where every journey takes root.'],
-      '18,16': ["PROF. HAZEL'S MONSTER LAB", 'Visitors welcome! Please wipe your feet.'],
-      '19,7': ["It's Kai's house.", 'The door is locked. Kai must be at the lab already.'],
-      '20,7': ["It's Kai's house.", 'The door is locked. Kai must be at the lab already.'],
+      '18,16': ['MOSSBROOK OBSERVATORY', 'Visitors welcome! Please wipe your feet.'],
     },
     npcs: [
+      ...prismStones('mossbrook'),
       {
         id: 'town_kid', look: 'kid', name: 'Kid', x: 9, y: 6, dir: 'down', wander: 2,
-        lines: ['Hold the B button to run!', 'Zoom zoom! Nobody can catch me!'],
+        lines: ['Hold Shift or B to run!', 'Zoom zoom! Nobody can catch me!'],
       },
       {
-        id: 'town_girl', look: 'girl', name: 'Maya', x: 8, y: 20, dir: 'left',
-        lines: ['The pond is so clear today.', 'I bet Water-type monsters live in there!'],
+        id: 'town_girl', look: 'girl', name: 'Maya', x: 10, y: 21, dir: 'left',
+        lines: ['My dad says that’s just a shiny rock. I’ve never heard a rock sing before.'],
       },
       {
         id: 'town_oldman', look: 'oldman', name: 'Old Man', x: 22, y: 18, dir: 'left', wander: 1,
@@ -166,13 +167,14 @@ export const MAPS = {
       '10,1': ['ROAD CLOSED', 'Rockslide cleanup in progress.'],
     },
     npcs: [
+      ...prismStones('route1'),
       {
         id: 'r1_guard', look: 'guard', name: 'Guard', x: 11, y: 2, dir: 'down',
         lines: [
           'Sorry, kid! The road to Cinderpeak City is closed.',
           "A rockslide buried the path. We're digging it out as fast as we can.",
           'Train your monsters in the tall grass while you wait!',
-          '🚧 This road opens in a future update (Phase 4).',
+          'I could swear I heard the rocks singing.',
         ],
       },
       {
@@ -253,8 +255,31 @@ export const MAPS = {
     ],
   },
 
+  mill: {
+    name: 'Windmill Atelier', music: 'town', outdoor: false, wallStyle: 'home', bg: '#142846',
+    tiles: [
+      'WWWWWWWWWW',
+      'VooooooooV',
+      'VooooooooV',
+      'VoorrrrooV',
+      'VoorrrrooV',
+      'VooooooooV',
+      'VooooooooV',
+      'VVVVmmVVVV',
+    ],
+    objects: [
+      { sprite: 'machine', x: 1, y: 1, w: 2, h: 1, text: ['A little turbine hums under the glass. The pitch rises with the wind.'] },
+      { sprite: 'machine', x: 7, y: 1, w: 2, h: 1, text: ['There’s a pile of tiny brass wings on the bench.'] },
+      { sprite: 'labtable', x: 4, y: 3, w: 2, h: 1, script: tuneWings },
+      { sprite: 'bookshelf', x: 1, y: 5, w: 1, h: 1, text: ['A sketch of a winged boot. Long strides, short landings.'] },
+      { sprite: 'plant', x: 8, y: 6, w: 1, h: 1 },
+    ],
+    warps: [{ x: 4, y: 7, w: 2, h: 1, to: 'mossbrook', ax: 19.5, ay: 8.6, dir: 'down', sfx: 'door' }],
+    texts: {}, npcs: [{ id: 'mechanic', look: 'camper', name: 'Pip', x: 4.5, y: 2, dir: 'down', script: tuneWings }],
+  },
+
   lab: {
-    name: "Hazel's Lab",
+    name: "Mossbrook Observatory",
     music: 'town',
     outdoor: false,
     bg: '#000000',
@@ -353,3 +378,13 @@ export const MAPS = {
     ],
   },
 };
+
+async function tuneWings(game) {
+  const who = { speaker: 'Pip' };
+  if (game.flags.wings) return game.ui.dialog('How are those boots? Three taps of the heel and you’re halfway home!', who);
+  if (!game.flags.chimes) return game.ui.dialog('My wind boots need a tune to work. Bring back the sound of the crystal at the pond and I’ll fit you a pair.', who);
+  game.flags.wings = true;
+  game.audio.sfx('caught');
+  game.saveGame(false);
+  await game.ui.dialog(['That’s the missing note! All I needed was a little lift.', 'You got Wind Boots! Your dash now travels farther and recharges twice as fast.'], who);
+}

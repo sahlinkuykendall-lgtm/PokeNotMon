@@ -1,30 +1,45 @@
 // Offline support. Network-first so new updates show up right away when online;
 // falls back to the cache when offline.
-const CACHE = 'pokenotmon-v0.3.0';
+const CACHE = 'pokenotmon-v0.4.0';
 const ASSETS = [
   './',
   './index.html',
   './manifest.webmanifest',
+  './css/prism.css',
   './css/style.css',
-  './js/main.js',
-  './js/config.js',
-  './js/save.js',
-  './js/layout.js',
-  './js/input.js',
-  './js/sprites.js',
-  './js/render.js',
-  './js/maps.js',
-  './js/world.js',
-  './js/ui.js',
+  './js/art.js',
   './js/audio.js',
-  './js/story.js',
-  './js/screens.js',
-  './js/monster.js',
-  './js/monart.js',
   './js/battle.js',
-  './js/data/types.js',
-  './js/data/moves.js',
+  './js/brand.js',
+  './js/camera.js',
+  './js/config.js',
   './js/data/monsters.js',
+  './js/data/moves.js',
+  './js/data/types.js',
+  './js/input.js',
+  './js/layout.js',
+  './js/main.js',
+  './js/maps.js',
+  './js/monart.js',
+  './js/monster.js',
+  './js/prism.js',
+  './js/render.js',
+  './js/save.js',
+  './js/scenery.js',
+  './js/screens.js',
+  './js/sprites.js',
+  './js/story.js',
+  './js/travel.js',
+  './js/ui.js',
+  './js/world.js',
+  './art/arenas.webp',
+  './art/bestiary.webp',
+  './art/interiors.webp',
+  './art/landmarks.webp',
+  './art/people.webp',
+  './art/prismfall.webp',
+  './art/rangers.webp',
+  './art/valley.webp',
   './icons/icon-180.png',
   './icons/icon-192.png',
   './icons/icon-512.png',
@@ -46,15 +61,6 @@ self.addEventListener('fetch', (e) => {
   const req = e.request;
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
-  const isFont = url.hostname.includes('fonts.googleapis.com') || url.hostname.includes('fonts.gstatic.com');
-  if (isFont) {
-    e.respondWith(caches.match(req).then((hit) => hit || fetch(req).then((res) => {
-      const copy = res.clone();
-      caches.open(CACHE).then((c) => c.put(req, copy));
-      return res;
-    })));
-    return;
-  }
   if (url.origin !== location.origin) return;
   e.respondWith(
     fetch(req, { cache: 'no-cache' })

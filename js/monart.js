@@ -2,6 +2,7 @@
 // Front sprites face the viewer; back sprites show the monster from behind.
 
 import { makeCanvas, pixelize, shade } from './sprites.js';
+import { beast } from './art.js';
 import { SPECIES } from './data/monsters.js';
 
 const EYE = '#1d1a2a';
@@ -486,6 +487,8 @@ export class MonsterArt {
   front(id, prism = false) {
     if (prism) return this._get('pf:' + id, () => prismize(this.front(id)));
     return this._get('f:' + id, () => {
+      const sprite = beast(id, false);
+      if (sprite) return sprite;
       const c = makeCanvas(W, H);
       drawMonster(c.getContext('2d'), id, false);
       return pixelize(c, '#1d1a2a');
@@ -495,6 +498,8 @@ export class MonsterArt {
   back(id, prism = false) {
     if (prism) return this._get('pb:' + id, () => prismize(this.back(id)));
     return this._get('b:' + id, () => {
+      const sprite = beast(id, true);
+      if (sprite) return sprite;
       const c = makeCanvas(W, H);
       drawMonster(c.getContext('2d'), id, true);
       return mirror(pixelize(c, '#1d1a2a'));
@@ -508,8 +513,8 @@ export class MonsterArt {
   // For the overworld: the front sprite drawn at about half size.
   overworld(id, prism = false) {
     return this._get('o:' + id + (prism ? 'p' : ''), () => ({
-      img: this.front(id, prism), ax: 38, ay: 70,
-      scale: Math.max(0.45, Math.min(0.8, 0.52 / (SPECIES[id].art.size || 1))),
+      img: this.front(id, prism), ax: this.front(id).width / 2, ay: this.front(id).height * .98,
+      scale: (14 + 21 * SPECIES[id].art.size) / this.front(id).width,
     }));
   }
 

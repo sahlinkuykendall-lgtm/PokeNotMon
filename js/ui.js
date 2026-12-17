@@ -1,8 +1,10 @@
+import { wordmark, icon } from './brand.js';
 // DOM-based UI: dialog boxes, pause menu, trainer card, settings, title and new-game screens.
 
+import { portrait } from './art.js';
 import { LOOKS } from './sprites.js';
 import { formatPlayTime } from './save.js';
-import { VERSION, PHASE } from './config.js';
+import { VERSION } from './config.js';
 import { DEX_ORDER } from './data/monsters.js';
 
 const DEX_TOTAL = DEX_ORDER.length;
@@ -43,6 +45,12 @@ class DialogLayer {
     this.blip = 0;
     this.el = el('div', 'box dialog');
     if (opts.speaker) this.el.appendChild(el('div', 'speaker', escapeHtml(opts.speaker)));
+    const face = portrait(opts.speaker);
+    if (face) {
+      face.className = 'face';
+      this.el.classList.add('with-face');
+      this.el.append(face);
+    }
     this.textEl = el('div', 'text');
     this.moreEl = el('div', 'more');
     this.moreEl.style.display = 'none';
@@ -115,75 +123,13 @@ class ChoiceBox {
     if (this.picked != null) { this.ui.game.audio.sfx('select'); return this.picked; }
     const nav = input.consumeNav();
     if (nav === 'up' || nav === 'down') {
-      this.focus = (this.focus + (nav === 'up' ? -1 : 1) + this.options.length) % this.options.length;
+      this.focus = (this.focus + (nav === 'up' || nav === 'left' ? -1 : 1) + this.options.length) % this.options.length;
       this.ui.game.audio.sfx('blip');
       this.render();
     }
     if (input.consume('a')) { this.ui.game.audio.sfx('select'); return this.focus; }
     if (input.consume('b')) { this.ui.game.audio.sfx('back'); return this.options.length - 1; }
     return null;
-  }
-}
-
-class MenuLayer {
-  constructor(ui, items, opts = {}) {
-    this.ui = ui;
-    this.items = items;
-    this.focus = 0;
-    this.el = el('div', 'box menu');
-    this.buttons = items.map((it, i) => {
-      const b = el('button', 'menu-item');
-      b.innerHTML = `<span class="ico">${it.icon || ''}</span><span>${escapeHtml(it.label)}</span>` +
-        (it.soon ? `<span class="soon">${escapeHtml(it.soon)}</span>` : '');
-      b.addEventListener('click', (e) => { e.stopPropagation(); this.focus = i; this.render(); this.activate(); });
-      this.el.appendChild(b);
-      return b;
-    });
-    ui.overlay.appendChild(this.el);
-    this.render();
-    this.onClose = opts.onClose;
-  }
-  render() { this.buttons.forEach((b, i) => b.classList.toggle('focus', i === this.focus)); }
-  activate() {
-    const it = this.items[this.focus];
-    if (it.action) it.action(this);
-  }
-  update(dt, input) {
-    const nav = input.consumeNav();
-    if (nav === 'up' || nav === 'down') {
-      this.focus = (this.focus + (nav === 'up' ? -1 : 1) + this.items.length) % this.items.length;
-      this.ui.game.audio.sfx('blip');
-      this.render();
-    }
-    if (input.consume('a')) this.activate();
-    else if (input.consume('b') || input.consume('menu')) { this.ui.game.audio.sfx('back'); this.close(); }
-  }
-  close() {
-    this.el.remove();
-    this.ui.pop(this);
-    if (this.onClose) this.onClose();
-  }
-}
-
-class CardLayer {
-  constructor(ui, html, onBuild) {
-    this.ui = ui;
-    this.el = el('div', 'box card', html);
-    this.el.addEventListener('click', () => this.close());
-    ui.overlay.appendChild(this.el);
-    if (onBuild) onBuild(this.el);
-    this.promise = new Promise((r) => { this.resolve = r; });
-  }
-  update(dt, input) {
-    if (input.consume('a') || input.consume('b') || input.consume('menu') || this.ui.consumeViewTap()) this.close();
-  }
-  close() {
-    if (this.closed) return;
-    this.closed = true;
-    this.ui.game.audio.sfx('back');
-    this.el.remove();
-    this.ui.pop(this);
-    this.resolve();
   }
 }
 
@@ -201,17 +147,19 @@ export class ScreenLayer {
   }
   setFocusables(list) {
     this.focusables = list;
-    this.focus = -1;
+    this.focus = list.length ? 0 : -1;
+    this.renderFocus();
   }
   renderFocus() { this.focusables.forEach((b, i) => b.classList.toggle('focus', i === this.focus)); }
   update(dt, input) {
     if (this.onUpdate && this.onUpdate(dt, input)) return;
     const nav = input.consumeNav();
-    if (this.focusables.length && (nav === 'up' || nav === 'down')) {
+    if (this.focusables.length && nav) {
       const n = this.focusables.length;
-      this.focus = this.focus < 0 ? 0 : (this.focus + (nav === 'up' ? -1 : 1) + n) % n;
+      this.focus = this.focus < 0 ? 0 : (this.focus + (nav === 'up' || nav === 'left' ? -1 : 1) + n) % n;
       this.ui.game.audio.sfx('blip');
       this.renderFocus();
+      this.focusables[this.focus].scrollIntoView({block: 'nearest'});
     }
     if (input.consume('a') && this.focus >= 0 && this.focusables[this.focus]) this.focusables[this.focus].click();
     if ((input.consume('b') || input.consume('menu')) && this.onBack) this.onBack();
@@ -236,6 +184,7 @@ export class UI {
     this.overlay = $('#overlay');
     this.screen = $('#screen');
     this.fadeEl = $('#fade');
+    this.trail = $('#trail');
     this.toastEl = $('#toast');
     this.bannerEl = $('#banner');
     this.saveEl = $('#save-indicator');
@@ -305,45 +254,80 @@ export class UI {
   // ----- pause menu -----
 
   openPauseMenu() {
-    const g = this.game;
+    const g=this.game, data=g.data, flags=g.flags;
+    g.world.route=[]; g.world.destination=null;
     g.audio.sfx('select');
-    const soon = (phase) => () => { g.audio.sfx('error'); this.toast(`🚧 Coming in Phase ${phase}!`); };
-    const noMonsters = () => { g.audio.sfx('error'); this.toast("You don't have any monsters yet!"); };
-    const dex = g.data.dex;
-    this.push(new MenuLayer(this, [
-      { icon: '🐾', label: 'Monsters', action: () => (g.data.party.length ? this.partyScreen({ mode: 'field' }) : noMonsters()) },
-      { icon: '📖', label: 'Dex', soon: `${dex.caught.length}/${DEX_TOTAL}`, action: () => this.dexScreen() },
-      { icon: '🎒', label: 'Bag', action: () => this.bagScreen({ battle: false }) },
-      { icon: '🪪', label: g.data.name, action: () => this.openTrainerCard() },
-      { icon: '💾', label: 'Save', action: () => { g.saveGame(true); } },
-      { icon: '⚙️', label: 'Settings', action: () => this.openSettings() },
-      { icon: '✖️', label: 'Close', action: (m) => { g.audio.sfx('back'); m.close(); } },
-    ]));
-  }
-
-  openTrainerCard() {
-    const g = this.game;
-    g.audio.sfx('select');
-    const d = g.data;
-    const html = `
-      <h2>Trainer Card</h2>
-      <div class="trainer-card">
-        <canvas width="34" height="42" style="width:85px;height:105px"></canvas>
-        <div style="flex:1">
-          <div class="row"><span>Name</span><b>${escapeHtml(d.name)}</b></div>
-          <div class="row"><span>Money</span><b>$${d.money || 0}</b></div>
-          <div class="row"><span>Dex</span><b>${d.dex ? d.dex.caught.length : 0} / ${DEX_TOTAL} caught</b></div>
-          <div class="row"><span>Play time</span><b>${formatPlayTime(d.playTime || 0)}</b></div>
+    const node=el('div','panel-screen journal');
+    node.innerHTML=`
+      <div class="journal-wrap">
+        <div class="journal-lead">
+          <span class="where">${escapeHtml(g.world.map.name)}</span>
+          <div class="eyebrow">Field journal</div>
+          <h1>${escapeHtml(data.name)}</h1>
+          <div class="money">$ ${data.money} &nbsp; · &nbsp; ${formatPlayTime(data.playTime)}</div>
+          <div class="journal-crew"></div>
+          <div class="journal-quest">
+            <div class="eyebrow">The singing crystals</div>
+            <div class="quest-track"></div>
+            <div class="next"></div>
+          </div>
         </div>
-      </div>
-      <div class="badges">${'<div class="badge"></div>'.repeat(8)}</div>
-      <div class="hint">Tap to close</div>`;
-    const layer = this.push(new CardLayer(this, html, (node) => {
-      const c = node.querySelector('canvas');
-      const ctx = c.getContext('2d');
-      ctx.imageSmoothingEnabled = false;
-      ctx.drawImage(g.sprites.trainer(d.look, 'down', 0).img, 0, 0);
-    }));
+        <div class="journal-actions"></div>
+      </div>`;
+    const layer=this.push(new ScreenLayer(this,node));
+    const crew=node.querySelector('.journal-crew');
+    const art=(img,cls)=>{
+      const c=el('canvas',cls);
+      c.width=img.width;c.height=img.height;c.getContext('2d').drawImage(img,0,0);
+      crew.append(c);
+    };
+    art(g.sprites.trainer(data.look,'down',0).img,'hero');
+    const n=flags.chimes||0;
+    for(let i=0;i<3;i++) node.querySelector('.quest-track').append(el('i',i<n?'filled':'','◆'));
+    function refresh() {
+      crew.querySelector('.partner')?.remove();
+      const lead=data.party.find(m=>m.hp>0);
+      if(lead) art(g.monArt.front(lead.species,lead.prism),'partner');
+    }
+    refresh();
+    node.querySelector('.next').textContent=!flags.hasStarter ? 'Visit Hazel at the observatory.' : [
+      'Answer the crystal beside Mossbrook Pond.',
+      'Cross into Route 1 and search the southern meadow.',
+      'Follow the shore of Mirror Lake on Route 1.',
+      'Three voices restored. A fourth calls from the mountain.'
+    ][n];
+    const actions=node.querySelector('.journal-actions');
+    const close=()=>{ g.audio.sfx('back'); layer.close(); };
+    const commands=[
+      ['play','Resume',close],
+      ['party','Team',async()=>{ if (!data.party.length) return this.toast('Visit Hazel to meet your partner.'); await this.partyScreen({mode:'field'}); refresh(); },data.party.length+'/6'],
+      ['bag','Bag',async()=>{ await this.bagScreen({battle:false}); refresh(); }],
+      ['book','Dex',()=>this.dexScreen(),data.dex.caught.length+'/'+DEX_TOTAL],
+      ['star','Field guide',()=>this.guide()],
+      ['settings','Settings',()=>this.openSettings()],
+      ['save','Save adventure',()=>g.saveGame(true)],
+    ];
+    const buttons=commands.map(([symbol,title,action,count])=>{
+      const b=el('button','journal-btn',icon(symbol)+'<span>'+title+'</span>'+(count?'<small>'+count+'</small>':''));
+      b.onclick=action; actions.append(b);
+      return b;
+    });
+    layer.onBack=close;
+    layer.setFocusables(buttons);
+    layer.onUpdate=(dt,input)=>{
+      const nav=input.consumeNav();
+      if (!nav) return;
+      const current=layer.focus;
+      let f=current;
+      if(nav==='up') f=current===0?6:current===6?4:Math.max(0,current-2);
+      if(nav==='down') f=current===6?0:current===0?1:Math.min(6,current+2);
+      if(nav==='left'||nav==='right') f=(current+(nav==='right'?1:6))%7;
+      layer.focus=f;
+      layer.renderFocus();
+      g.audio.sfx('blip');
+      buttons[f].scrollIntoView({block:'nearest'});
+      return true;
+    };
     return layer.promise;
   }
 
@@ -355,7 +339,7 @@ export class UI {
     g.audio.sfx('select');
     const node = el('div', 'panel-screen');
     node.innerHTML = `
-      <h1>⚙️ Settings</h1>
+      <h1>Settings</h1>
       <button class="close-x" data-act="back" aria-label="Close">✕</button>
       <div class="box settings-list">
         <div class="setting"><span>Layout</span>
@@ -373,7 +357,7 @@ export class UI {
       <div class="screen-actions"><button class="big-btn primary" data-act="back">Done</button></div>
       <div class="small-note">
         Tip: on iPhone, open this page in Safari, tap <b>Share</b> → <b>Add to Home Screen</b> to play fullscreen like an app.
-        If the ringer switch is on silent, iPhone mutes game audio.<br>PokeNotMon v${VERSION} · Phase ${PHASE}
+        If the ringer switch is on silent, iPhone mutes game audio.<br>PokeNotMon v${VERSION} · Prismfall
       </div>`;
     const layer = this.push(new ScreenLayer(this, node));
 
@@ -415,61 +399,71 @@ export class UI {
   showTitle({ save, onContinue, onNewGame }) {
     const g = this.game;
     const node = el('div', 'title-screen');
-    const standalone = window.navigator.standalone || window.matchMedia('(display-mode: standalone)').matches;
     node.innerHTML = `
-      <div class="logo">Poke<span>Not</span>Mon</div>
-      <div class="tagline">CATCH · TRAIN · BATTLE</div>
-      <div class="tap">Tap to start</div>
-      <div class="title-buttons" style="display:none"></div>
-      <div class="title-footer">
-        ${standalone ? '' : '<span class="tip">📲 Share → Add to Home Screen for fullscreen</span>'}
-        v${VERSION} · Phase ${PHASE} of 6
-      </div>`;
+      <div class="starlight" aria-hidden="true"></div>
+      <div class="title-stack">
+        <div class="brand">${wordmark()}<div class="subtitle"><i></i>PRISMFALL<i></i></div></div>
+        <div class="title-buttons"></div>
+      </div>
+      <span class="version">v${VERSION}</span>`;
     const layer = this.push(new ScreenLayer(this, node));
     const buttons = node.querySelector('.title-buttons');
-    const tap = node.querySelector('.tap');
-    let started = false;
-
-    const showMenu = () => {
-      started = true;
-      g.audio.unlock();
-      g.audio.sfx('start');
-      g.audio.playMusic('title');
-      tap.style.display = 'none';
-      buttons.style.display = 'flex';
-      buttons.innerHTML = '';
-      const list = [];
-      if (save) {
-        const b = el('button', 'big-btn primary',
-          `Continue<small>${escapeHtml(save.name)} · ${escapeHtml(save.mapName || '')} · ${formatPlayTime(save.playTime || 0)}</small>`);
-        b.addEventListener('click', async () => { g.audio.sfx('select'); await this.fade(true); layer.close(); onContinue(); });
-        list.push(b);
-      }
-      const ng = el('button', 'big-btn' + (save ? '' : ' primary'), 'New Game');
-      ng.addEventListener('click', async () => {
+    for (let i = 0; i < 26; i++) {
+      const star = el('i');
+      star.style.cssText = `left:${i * 73 % 100}%;top:${(i * 29 + 5) % 100}%;animation-delay:-${i * .37}s`;
+      node.firstElementChild.append(star);
+    }
+    const add = (label, symbol, handler, primary = false) => {
+      const b = el('button', 'title-btn' + (primary ? ' primary' : ''), icon(symbol) + '<span>' + label + '</span>');
+      b.addEventListener('click', () => {
+        if (layer.leaving) return;
+        g.audio.unlock();
+        g.audio.playMusic('title');
         g.audio.sfx('select');
-        if (save) {
-          const really = await this.confirmScreen('Start a new game? Your current save will be replaced when you next save.');
-          if (!really) return;
-        }
-        layer.close();
-        onNewGame();
+        handler();
       });
-      list.push(ng);
-      const st = el('button', 'big-btn', 'Settings');
-      st.addEventListener('click', () => this.openSettings());
-      list.push(st);
-      list.forEach((b) => buttons.appendChild(b));
-      guardClicks(buttons);
-      layer.setFocusables(list);
+      buttons.append(b);
     };
-    node.addEventListener('pointerup', () => { if (!started) showMenu(); });
+    if (save) add(`Continue<small>${escapeHtml(save.name)} · ${escapeHtml(save.mapName || '')} · ${formatPlayTime(save.playTime || 0)}</small>`, 'play', async () => {
+      layer.leaving = true;
+      await this.fade(true);
+      layer.close();
+      onContinue();
+    }, true);
+    add('New Game', save ? 'star' : 'play', async () => {
+      if (save && !await this.confirmScreen('Replace your current adventure when you finish creating a new trainer?')) return;
+      layer.leaving = true;
+      node.hidden = true;
+      layer.close();
+      const started = await onNewGame();
+      if (!started) g.showTitle();
+    }, !save);
+    add('How to Play', 'book', () => this.guide());
+    add('Settings', 'settings', () => this.openSettings());
+    layer.setFocusables([...buttons.children]);
+    layer.focus = 0;
+    return layer.promise;
+  }
+
+  guide() {
+    const node = el('div', 'panel-screen guide');
+    node.innerHTML = `
+      <h1>Field guide</h1>
+      <div class="box guide-list">
+        <p><b>Explore</b>Click or tap a destination, person or building. You can also use WASD, arrows or the D-pad. Shift or B runs. F or Dash bursts forward.</p>
+        <p><b>Interact</b>A or Enter to talk, read and select. B or X to go back. M or Esc opens your journal.</p>
+        <p><b>Echo</b>After a move lands, use a different damaging move for 30% extra damage. Watch for the gold Echo label.</p>
+        <p><b>Guard</b>When a foe attacks, tap or press Enter as the marker crosses the gold zone to halve the damage.</p>
+        <p><b>Make friends</b>Weaken a wild monster. Open Bag and throw a Capture Orb. Visit the heart clinic to heal.</p>
+        <p><b>Prismfall</b>Follow the gold compass. At a crystal, repeat its notes by color, shape or number. Your first healthy monster walks with you.</p>
+      </div><button class="big-btn primary">Back</button>`;
+    const layer = this.push(new ScreenLayer(this, node));
+    layer.onBack = () => layer.close();
+    node.querySelector('button').onclick = layer.onBack;
+    layer.setFocusables([node.querySelector('button')]);
+    layer.focus = 0;
     layer.onUpdate = (dt, input) => {
-      if (!started) {
-        if (input.consume('a') || input.consume('menu')) showMenu();
-        return true;
-      }
-      return false;
+      if (input.vec.y) node.scrollTop += input.vec.y * dt * 280;
     };
     return layer.promise;
   }
@@ -497,127 +491,59 @@ export class UI {
 
   newGameFlow() {
     const g = this.game;
-    const node = el('div', 'panel-screen');
-    node.style.justifyContent = 'center';
-    node.innerHTML = `<div class="intro-stage"></div>`;
-    const stageEl = node.querySelector('.intro-stage');
+    const node = el('div', 'panel-screen creator');
+    node.innerHTML = `
+      <button class="close-x" aria-label="Back">✕</button>
+      <section class="intro-stage">
+        <div class="eyebrow">Mossbrook Observatory</div>
+        <h1>Choose your trainer</h1>
+        <div class="look-grid"></div>
+        <div class="name-row"><input aria-label="Trainer name" maxlength="10" autocomplete="off" autocapitalize="words" spellcheck="false">
+          <button aria-label="Random name">⤨</button></div>
+        <button class="big-btn primary">Begin adventure ${icon('play')}</button>
+      </section>`;
     const layer = this.push(new ScreenLayer(this, node));
-    let result = { name: '', look: 'p1' };
-
-    const profCanvas = () => {
-      const c = document.createElement('canvas');
-      c.width = 34; c.height = 42;
-      c.className = 'prof-portrait';
-      const ctx = c.getContext('2d');
-      ctx.drawImage(g.sprites.trainer('prof', 'down', 0).img, 0, 0);
-      return c;
-    };
-
-    // Shows lines one at a time in a box; resolves when done.
-    const talk = (lines) => new Promise((resolve) => {
-      stageEl.innerHTML = '';
-      stageEl.appendChild(profCanvas());
-      const box = el('div', 'box intro-text');
-      const text = el('div');
-      const more = el('div', 'more');
-      box.append(text, more);
-      stageEl.appendChild(box);
-      let i = 0, shown = 0, chars = [...this.fmt(lines[0])];
-      const advance = () => {
-        if (shown < chars.length) { shown = chars.length; return; }
+    const input = node.querySelector('input');
+    const roll = () => { input.value = NAMES[Math.floor(Math.random() * NAMES.length)]; };
+    roll();
+    input.onfocus = () => input.select();
+    node.querySelector('.name-row button').onclick = () => { roll(); g.audio.sfx('blip'); };
+    let look = 'p1', leaving = false;
+    const cards = ['p1', 'p2', 'p3', 'p4'].map(id => {
+      const card = el('button', 'look');
+      const img = g.sprites.trainer(id, 'down', 0).img;
+      const c = el('canvas');
+      c.width = img.width; c.height = img.height;
+      c.getContext('2d').drawImage(img, 0, 0);
+      card.append(c, el('span', '', LOOKS[id].label));
+      card.onclick = () => {
+        look = id;
         g.audio.sfx('blip');
-        i++;
-        if (i >= lines.length) { layer.onUpdate = null; resolve(); return; }
-        chars = [...this.fmt(lines[i])];
-        shown = 0;
+        cards.forEach(b => b.classList.toggle('on', b === card));
+        layer.focus = cards.length;
+        layer.renderFocus();
       };
-      node.onpointerup = advance;
-      layer.onUpdate = (dt, input) => {
-        const cps = TEXT_SPEED[g.settings.textSpeed] || 55;
-        if (input.consume('a') || input.consume('b')) advance();
-        if (layer.onUpdate) {
-          const before = Math.floor(shown);
-          shown = Math.min(chars.length, shown + cps * dt);
-          if (Math.floor(shown) !== before) text.textContent = chars.slice(0, Math.floor(shown)).join('');
-          more.style.display = shown >= chars.length ? 'block' : 'none';
-        }
-        return true;
-      };
+      node.querySelector('.look-grid').append(card);
+      return card;
     });
-
-    const pickLook = () => new Promise((resolve) => {
-      node.onpointerup = null;
-      stageEl.innerHTML = '<h1>Which one are you?</h1>';
-      const grid = el('div', 'look-grid');
-      const cards = ['p1', 'p2', 'p3', 'p4'].map((id) => {
-        const card = el('button', 'look');
-        const c = document.createElement('canvas');
-        c.width = 34; c.height = 42;
-        c.getContext('2d').drawImage(g.sprites.trainer(id, 'down', 0).img, 0, 0);
-        card.appendChild(c);
-        card.appendChild(el('span', '', LOOKS[id].label));
-        card.addEventListener('click', () => { result.look = id; g.audio.sfx('blip'); render(); });
-        grid.appendChild(card);
-        return { id, card };
-      });
-      const ok = el('button', 'big-btn primary', 'This is me!');
-      ok.addEventListener('click', () => { g.audio.sfx('select'); resolve(); });
-      const render = () => cards.forEach(({ id, card }) => card.classList.toggle('on', id === result.look));
-      stageEl.append(grid, ok);
-      guardClicks(stageEl);
-      render();
-      layer.setFocusables([...cards.map((c) => c.card), ok]);
-      layer.onUpdate = null;
-    });
-
-    const pickName = () => new Promise((resolve) => {
-      stageEl.innerHTML = '<h1>What\'s your name?</h1>';
-      const row = el('div', 'name-row');
-      const input = el('input');
-      input.maxLength = 10;
-      input.autocomplete = 'off';
-      input.setAttribute('autocapitalize', 'words');
-      input.setAttribute('spellcheck', 'false');
-      input.value = NAMES[Math.floor(Math.random() * NAMES.length)];
-      const dice = el('button', '', '🎲');
-      dice.addEventListener('click', () => { input.value = NAMES[Math.floor(Math.random() * NAMES.length)]; g.audio.sfx('blip'); });
-      row.append(input, dice);
-      const ok = el('button', 'big-btn primary', 'Done');
-      const done = () => {
-        const name = input.value.trim().replace(/\s+/g, ' ').slice(0, 10);
-        if (!name) { g.audio.sfx('error'); input.focus(); return; }
-        input.blur();
-        window.scrollTo(0, 0);
-        result.name = name;
-        g.audio.sfx('select');
-        resolve();
-      };
-      ok.addEventListener('click', done);
-      input.addEventListener('keydown', (e) => { if (e.key === 'Enter') done(); });
-      stageEl.append(row, ok);
-      guardClicks(stageEl);
-      layer.setFocusables([ok]);
-    });
-
-    (async () => {
-      await talk([
-        'Hello there! Welcome to the world of PokeNotMon!',
-        'My name is Hazel. Around here, people call me the Monster Professor.',
-        'This world is full of creatures we call monsters. Some live alongside people. Others battle for glory.',
-        'And a few... well, a few are still a mystery. Even to me.',
-        'But enough about me. Tell me about yourself!',
-      ]);
-      await pickLook();
-      await pickName();
-      await talk([
-        '{name}! What a great name.',
-        'Your very own adventure is about to unfold.',
-        'A world of monsters, rivals, and gyms awaits. Let\'s go!',
-      ]);
+    cards[0].classList.add('on');
+    const start = node.querySelector('.primary');
+    start.onclick = async () => {
+      if (leaving) return;
+      const name = input.value.trim().replace(/\s+/g, ' ').slice(0, 10);
+      if (!name) { g.audio.sfx('error'); input.focus(); return; }
+      leaving = true;
+      input.blur();
+      g.audio.sfx('start');
       await this.fade(true);
-      layer.close(result);
-    })();
-
-    return layer.promise.then(() => result);
+      layer.close({ name, look });
+    };
+    input.onkeydown = e => { if (e.key === 'Enter') start.click(); };
+    layer.setFocusables([...cards, start]);
+    layer.focus = cards.length;
+    layer.renderFocus();
+    layer.onBack = () => { if (!leaving) layer.close(null); };
+    node.querySelector('.close-x').onclick = layer.onBack;
+    return layer.promise;
   }
 }

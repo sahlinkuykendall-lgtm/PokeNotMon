@@ -1,6 +1,7 @@
 // All art is drawn in code as pixel art, then cleaned up (hard alpha + dark outline)
 // so it reads like hand-made 32x32 sprites.
 
+import { decorate, ranger } from './art.js';
 import { TILE } from './config.js';
 
 export function makeCanvas(w, h) {
@@ -89,11 +90,11 @@ function poly(g, pts, col) {
 // ---------------------------------------------------------------------------
 
 export const GROUND_COLORS = {
-  grass: '#7cc862',
-  grassDark: '#62ad4d',
-  path: '#dcc08a',
+  grass: '#8fc958',
+  grassDark: '#4fa65d',
+  path: '#f1c97f',
   sand: '#eedc9e',
-  water: '#4fa6e0',
+  water: '#35b9bd',
   wood: '#c98f55',
   labfloor: '#e6ebef',
   dark: '#2a2433',
@@ -111,8 +112,8 @@ export function paintGround(g, type, px, py, tx, ty, nb, frame = 0) {
     case 'flowers':
     case 'grassDark': {
       const base = type === 'grassDark' ? GROUND_COLORS.grassDark : GROUND_COLORS.grass;
-      const dark = type === 'grassDark' ? '#4f9640' : '#63b04c';
-      const light = type === 'grassDark' ? '#74bd5c' : '#98da78';
+      const dark = type === 'grassDark' ? '#4f9640' : '#62ad51';
+      const light = type === 'grassDark' ? '#74bd5c' : '#b4e670';
       R(base, 0, 0, T, T);
       for (let i = 0; i < 6; i++) {
         const x = Math.floor(hash(tx, ty, i) * 28) + 1;
@@ -170,11 +171,11 @@ export function paintGround(g, type, px, py, tx, ty, nb, frame = 0) {
     }
     case 'water': {
       R(GROUND_COLORS.water, 0, 0, T, T);
-      R('#469bd4', 0, 16, T, 16);
+      R('#2ca8b7', 0, 16, T, 16);
       for (let i = 0; i < 3; i++) {
         const y = 4 + i * 10 + Math.floor(hash(tx, ty, i) * 4);
         const x = (Math.floor(hash(tx, ty, i + 30) * 24) + frame * 3) % 26;
-        R('#8fd0f5', x, y, 6, 1);
+        R('#83e0d1', x, y, 6, 1);
         R('#bfe6fb', x + 1, y - 1, 3, 1);
       }
       const edges = [[0, -1], [0, 1], [-1, 0], [1, 0]];
@@ -221,8 +222,8 @@ export function paintGround(g, type, px, py, tx, ty, nb, frame = 0) {
     }
     case 'labfloor': {
       const a = (tx + ty) % 2 === 0;
-      R(a ? '#e9eef2' : '#d7dfe5', 0, 0, T, T);
-      R('#c3cdd6', 0, T - 1, T, 1); R('#c3cdd6', T - 1, 0, 1, T);
+      R(a ? '#8abbae' : '#83b5aa', 0, 0, T, T);
+      R('#52848a', 0, T - 1, T, 1); R('#52848a', T - 1, 0, 1, T);
       R('#ffffff', 2, 2, 5, 1);
       break;
     }
@@ -540,7 +541,7 @@ function furniture(kind) {
       start(64, 40);
       R('#9aa6b2', 6, 22, 5, 18); R('#9aa6b2', 53, 22, 5, 18);
       R('#f4f6f8', 0, 10, 64, 14); R('#ffffff', 0, 10, 64, 3); R('#c3ccd4', 0, 22, 64, 3);
-      [[14, '#f0782a'], [32, '#4fa6e0'], [50, '#58ba55']].forEach(([x, col]) => {
+      [[14, '#f0782a'], [32, '#35b9bd'], [50, '#58ba55']].forEach(([x, col]) => {
         circle(g, x, 8, 6, col);
         R('#ffffff', x - 6, 8, 12, 5);
         R('#2a2a33', x - 6, 7, 12, 2);
@@ -830,6 +831,7 @@ export class SpriteBank {
     for (const k of ['bed', 'tv', 'pc', 'table', 'plant', 'bookshelf', 'machine', 'labtable', 'counter']) {
       this.objects[k] = furniture(k);
     }
+    decorate(this.objects);
   }
 
   get(name) { return this.objects[name]; }
@@ -838,7 +840,7 @@ export class SpriteBank {
     const key = `${lookId}:${dir}:${frame}`;
     let s = this.cache.get(key);
     if (!s) {
-      s = { img: drawTrainer(LOOKS[lookId] || LOOKS.p1, dir, frame), ax: 17, ay: 39 };
+      s = ranger(lookId, dir, frame) || { img: drawTrainer(LOOKS[lookId] || LOOKS.p1, dir, frame), ax: 17, ay: 39 };
       this.cache.set(key, s);
     }
     return s;
